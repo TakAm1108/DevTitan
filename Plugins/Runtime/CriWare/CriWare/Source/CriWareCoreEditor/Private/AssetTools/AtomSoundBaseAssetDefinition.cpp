@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -124,6 +124,12 @@ EAssetCommandResult UAtomSoundBaseAssetDefinition::ActivateSoundBase(const FAsse
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
 bool UAtomSoundBaseAssetDefinition::GetThumbnailActionOverlay(const FAssetData& InAssetData, FAssetActionThumbnailOverlayInfo& OutActionOverlayInfo) const
 {
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+	OutActionOverlayInfo.IsActionPlayingDelegate = FIsActionPlaying::CreateLambda([InAssetData]()
+		{
+			return CriWare::AtomEditor::IsSoundPlaying(InAssetData);
+		});
+#else
 	auto OnGetDisplayBrushLambda = [InAssetData]() -> const FSlateBrush*
 		{
 			if (CriWare::AtomEditor::IsSoundPlaying(InAssetData))
@@ -135,6 +141,7 @@ bool UAtomSoundBaseAssetDefinition::GetThumbnailActionOverlay(const FAssetData& 
 		};
 
 	OutActionOverlayInfo.ActionImageWidget = SNew(SImage).Image_Lambda(OnGetDisplayBrushLambda);
+#endif
 
 	auto OnToolTipTextLambda = [InAssetData]() -> FText
 		{
@@ -159,8 +166,11 @@ bool UAtomSoundBaseAssetDefinition::GetThumbnailActionOverlay(const FAssetData& 
 			}
 			return FReply::Handled();
 		};
-
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 6
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+	OutActionOverlayInfo.ActionButtonArgs = SButton::FArguments()
+		.ToolTipText_Lambda(OnToolTipTextLambda)
+		.OnClicked_Lambda(OnClickedLambda);
+#elif ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 6
 	OutActionOverlayInfo.ActionButtonArgs = SButton::FArguments()
 		.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 		.ContentPadding(0.0f)

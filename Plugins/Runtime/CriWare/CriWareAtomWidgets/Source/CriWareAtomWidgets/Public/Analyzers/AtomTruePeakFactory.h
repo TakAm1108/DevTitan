@@ -1,8 +1,9 @@
-﻿
+
 #pragma once
 
 #include "Templates/UniquePtr.h"
 #include "DSP/SlidingWindow.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 #include "AtomTruePeakAnalyzer.h"
 

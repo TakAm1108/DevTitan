@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -35,7 +35,7 @@ DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnAtomWaveBankLoadComplete, const class UAto
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnAtomCueSheetLoadComplete, const class UAtomCueSheet*, LoadedCueSheet, const bool, WasCancelled);
 
 /** Legacy Atom category - Called when category status values are retreived from Atom runtime. */
-DECLARE_DYNAMIC_DELEGATE_SixParams(FOnAtomGetCategoryStatus, const FName, CategoryName, const bool, IsPaused, const bool, IsMuted, const bool, IsSoloed, const float, Volume, const int32, PlayCount);
+DECLARE_DYNAMIC_DELEGATE_SevenParams(FOnAtomGetCategoryStatus, const FName, CategoryName, const bool, IsPaused, const bool, IsMuted, const bool, IsSoloed, const float, Volume, const int32, PlayCount, const int32, NumAisacPatches);
 
 /** Called when game variable value is retreived from Atom runtime.*/
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnAtomGetGameVariableValue, const FName, Name, const float, Value);
@@ -259,6 +259,30 @@ public: // Legacy Atom category to control categories set in each cue by a sound
 	/** Legacy Atom category - Retrieves category status values from Atom runtime. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Legacy SDK|Category", meta = (WorldContext = "WorldContextObject"))
 	static void GetCategoryStatusByName(const UObject* WorldContextObject, FName CategoryName, const FOnAtomGetCategoryStatus OnGetStatus);
+
+	/** Legacy Atom category - Sets an AISAC control value for all sounds using this category in current Atom runtime. (This by-pass all Unreal Engine gameplay layers.) */
+	UFUNCTION(BlueprintCallable, Category = "Atom|Legacy SDK|Category", meta = (WorldContext = "WorldContextObject"))
+	static void SetCategoryAisacControlValueByName(const UObject* WorldContextObject, FName CategoryName, const FAtomAisacControl& AisacControl, float Value);
+
+	/** Legacy Atom category - Retrieves an AISAC control value for all sounds using this category in current Atom runtime. */
+	UFUNCTION(BlueprintCallable, Category = "Atom|Legacy SDK|Category", meta = (WorldContext = "WorldContextObject"))
+	static float GetCategoryAisacControlValueByName(const UObject* WorldContextObject, FName CategoryName, const FAtomAisacControl& AisacControl);
+
+	/** Legacy Atom category - Resets all AISAC controls for all sounds using this category in current Atom runtime. (This by-pass all Unreal Engine gameplay layers.) */
+	UFUNCTION(BlueprintCallable, Category = "Atom|Legacy SDK|Category", meta = (WorldContext = "WorldContextObject"))
+	static void ResetAllCategoryAisacControlsByName(const UObject * WorldContextObject, FName CategoryName);
+
+	/** Legacy Atom category - Attaches an AISAC control to a global AISAC patch for all sounds using this category in current Atom runtime. (This by-pass all Unreal Engine gameplay layers.) */
+	UFUNCTION(BlueprintCallable, Category = "Atom|Legacy SDK|Category", meta = (WorldContext = "WorldContextObject"))
+	static void AttachAisacPatchToCategoryByName(const UObject* WorldContextObject, FName CategoryName, UAtomAisacPatch* AisacPatch);
+
+	/** Legacy Atom category - Detaches an AISAC control from a global AISAC patch for all sounds using this category in current Atom runtime. (This by-pass all Unreal Engine gameplay layers.) */
+	UFUNCTION(BlueprintCallable, Category = "Atom|Legacy SDK|Category", meta = (WorldContext = "WorldContextObject"))
+	static void DetachAisacPatchFromCategoryByName(const UObject* WorldContextObject, FName CategoryName, UAtomAisacPatch* AisacPatch);
+
+	/** Legacy Atom category - Detaches all AISAC controls from a global AISAC patch for all sounds using this category in current Atom runtime. (This by-pass all Unreal Engine gameplay layers.) */
+	UFUNCTION(BlueprintCallable, Category = "Atom|Legacy SDK|Category", meta = (WorldContext = "WorldContextObject"))
+	static void DetachAllAisacPatchesFromCategoryByName(const UObject* WorldContextObject, FName CategoryName);
 
 public: // Atom Game Variables
 

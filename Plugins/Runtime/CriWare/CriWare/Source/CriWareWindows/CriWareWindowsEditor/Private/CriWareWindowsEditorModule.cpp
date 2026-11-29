@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
 *
 * CRI Middleware SDK
 *
@@ -41,6 +41,7 @@ class FCriWareWindowsEditorModule
 			CustomClassLayoutNames.Add(Name);
 		};
 		AddCustomClass("CriWareWindowsSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FCriWareWindowsSettingsDetails::MakeInstance));
+		AddCustomClass("AtomWindowsEndpointSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FAtomWindowsEndpointSettingsDetails::MakeInstance));
 	}
 
 	virtual void ShutdownModule() override

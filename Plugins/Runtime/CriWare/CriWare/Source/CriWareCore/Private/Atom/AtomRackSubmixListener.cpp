@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -27,6 +27,7 @@ FAtomRackSubmixListener::FAtomRackSubmixListener(int32 InRackID, int32 InRackNum
 	, RackNumChannels(InRackNumChannels)
 	, RackSampleRate(InRackSampleRate)
 	, Submix(InSubmix)
+	, bIsRegistered(false)
 {
 	Buffers.AddDefaulted(InRackNumChannels);
 	OutputBuffers.AddDefaulted(InRackNumChannels);
@@ -34,8 +35,6 @@ FAtomRackSubmixListener::FAtomRackSubmixListener(int32 InRackID, int32 InRackNum
 
 FAtomRackSubmixListener::~FAtomRackSubmixListener()
 {
-	UnregisterSubmixListener();
-
 	RackID = INDEX_NONE;
 	Submix = nullptr;
 }
@@ -46,40 +45,83 @@ void FAtomRackSubmixListener::RegisterSubmixListener()
 	{
 		if (FAudioDeviceHandle AudioDeviceHandle = AudioDeviceManager->GetMainAudioDeviceHandle())
 		{
+			bIsRegistered = true;
+
+			if (IsInGameThread())
+			{
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 4
-            USoundSubmix* SubmixToRegister = Submix ? Submix : &AudioDeviceHandle->GetMainSubmixObject();
-			AudioDeviceHandle->RegisterSubmixBufferListener(AsShared(), *SubmixToRegister);
+				USoundSubmix* SubmixToRegister = Submix ? Submix : &AudioDeviceHandle->GetMainSubmixObject();
+				AudioDeviceHandle->RegisterSubmixBufferListener(AsShared(), *SubmixToRegister);
 #else
-            AudioDeviceHandle->RegisterSubmixBufferListener(this, Submix);
+				AudioDeviceHandle->RegisterSubmixBufferListener(this, Submix);
 #endif
-			// RegisterSubmixBufferListener lazily enqueues the registration on the audio thread,
-			// so we have to wait for the audio thread to destroy.
-			//FAudioCommandFence Fence;
-			//Fence.BeginFence();
-			//Fence.Wait();
-			return;
+				// RegisterSubmixBufferListener lazily enqueues the registration on the audio thread,
+				// so we have to wait for the audio thread to destroy.
+				FAudioCommandFence Fence;
+				Fence.BeginFence();
+				Fence.Wait();
+			}
+			else
+			{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 4
+				USoundSubmix* SubmixToRegister = Submix ? Submix : &AudioDeviceHandle->GetMainSubmixObject();
+				AudioDeviceHandle->RegisterSubmixBufferListener(AsShared(), *SubmixToRegister);
+#else
+				AudioDeviceHandle->RegisterSubmixBufferListener(this, Submix);
+#endif
+			}
 		}
 	}
-	ensure(false); // if coming here, something is wrong with unreal audio
 }
 
 void FAtomRackSubmixListener::UnregisterSubmixListener()
 {
-	if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+	if (bIsRegistered)
 	{
-		if (FAudioDeviceHandle AudioDeviceHandle = AudioDeviceManager->GetMainAudioDeviceHandle())
+		bIsRegistered = false;
+
+		if (IsInGameThread())
 		{
+			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				if (FAudioDeviceHandle AudioDeviceHandle = AudioDeviceManager->GetMainAudioDeviceHandle())
+				{
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 4
-            USoundSubmix* SubmixToUnregister = Submix ? Submix : &AudioDeviceHandle->GetMainSubmixObject();
-            AudioDeviceHandle->UnregisterSubmixBufferListener(AsShared(), *SubmixToUnregister);
+					USoundSubmix* SubmixToUnregister = Submix ? Submix : &AudioDeviceHandle->GetMainSubmixObject();
+					AudioDeviceHandle->UnregisterSubmixBufferListener(AsShared(), *SubmixToUnregister);
 #else
-			AudioDeviceHandle->UnregisterSubmixBufferListener(this, Submix);
+					AudioDeviceHandle->UnregisterSubmixBufferListener(this, Submix);
 #endif
-			// UnregisterSubmixBufferListener lazily enqueues the unregistration on the audio thread,
-			// so we have to wait for the audio thread to destroy.
-			FAudioCommandFence Fence;
-			Fence.BeginFence();
-			Fence.Wait();
+					// UnregisterSubmixBufferListener lazily enqueues the unregistration on the audio thread,
+					// so we have to wait for the audio thread to destroy.
+					FAudioCommandFence Fence;
+					Fence.BeginFence();
+					Fence.Wait();
+				}
+			}
+		}
+		else
+		{
+			UE::Tasks::FTaskEvent CompletionEvent{ UE_SOURCE_LOCATION };
+
+			FAudioThread::RunCommandOnAudioThread([this, &CompletionEvent]()
+			{
+				if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+				{
+					if (FAudioDevice* AudioDevice = AudioDeviceManager->GetMainAudioDeviceRaw())
+					{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 4
+						USoundSubmix* SubmixToUnregister = Submix ? Submix : &AudioDevice->GetMainSubmixObject();
+						AudioDevice->UnregisterSubmixBufferListener(AsShared(), *SubmixToUnregister);
+#else
+						AudioDeviceHandle->UnregisterSubmixBufferListener(this, Submix);
+#endif
+						CompletionEvent.Trigger();
+					}
+				}
+			});
+
+			CompletionEvent.Wait();
 		}
 	}
 }

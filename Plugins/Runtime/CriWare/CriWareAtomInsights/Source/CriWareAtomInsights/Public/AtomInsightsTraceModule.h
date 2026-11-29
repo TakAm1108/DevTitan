@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Containers/Map.h"
@@ -9,26 +9,35 @@
 
 #include "IAtomInsightsTraceModule.h"
 
+#define CRI_API CRIWAREATOMINSIGHTS_API
+
 namespace Atom::Insights
 {
-	/*class FRewindDebugger : public IRewindDebuggerRuntimeExtension
+	enum class ETraceMode : uint8
+	{
+		Monitoring = 0,
+		Recording,
+		None
+	};
+
+	/*class FRewindDebuggerAtomInsightsRuntime : public IRewindDebuggerRuntimeExtension
 	{
 	public:
 		virtual void RecordingStarted() override;
 	};*/
 
-	class CRIWAREATOMINSIGHTS_API FTraceModule : public IAtomInsightsTraceModule
+	class FTraceModule : public IAtomInsightsTraceModule
 	{
 	public:
 
-		FTraceModule();
-		virtual ~FTraceModule() = default;
+		CRI_API FTraceModule();
+		virtual ~FTraceModule();
 
 		//~ Begin TraceServices::IModule Interface
-		virtual void GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo) override;
-		virtual void OnAnalysisBegin(TraceServices::IAnalysisSession& Session) override;
-		virtual void GetLoggers(TArray<const TCHAR *>& OutLoggers) override;
-		virtual void GenerateReports(const TraceServices::IAnalysisSession& Session, const TCHAR* CmdLine, const TCHAR* OutputDirectory) override;
+		CRI_API virtual void GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo) override;
+		CRI_API virtual void OnAnalysisBegin(TraceServices::IAnalysisSession& Session) override;
+		CRI_API virtual void GetLoggers(TArray<const TCHAR *>& OutLoggers) override;
+		CRI_API virtual void GenerateReports(const TraceServices::IAnalysisSession& Session, const TCHAR* CmdLine, const TCHAR* OutputDirectory) override;
 		virtual const TCHAR* GetCommandLineArgument() override { return TEXT("atomtrace"); }
 		//~ End TraceServices::IModule Interface
 
@@ -38,20 +47,28 @@ namespace Atom::Insights
 			return StaticCastSharedPtr<TraceProviderType>(TraceProviders.FindRef(TraceProviderType::GetName_Static()));
 		}
 
-		virtual void AddTraceProvider(TSharedPtr<FTraceProviderBase> TraceProvider) override;
+		CRI_API virtual void AddTraceProvider(TSharedPtr<FTraceProviderBase> TraceProvider) override;
 
-		virtual void StartTraceAnalysis(const bool bOnlyTraceAtomChannels) override;
-		virtual bool IsTraceAnalysisActive() const override;
-		virtual void StopTraceAnalysis() override;
-		virtual void OnOnlyTraceAtomChannelsStateChanged(const bool bOnlyTraceAtomChannels) override;
+		CRI_API virtual void StartTraceAnalysis(const bool bOnlyTraceAtomChannels, const ETraceMode InTraceMode) override;
+		CRI_API virtual bool IsTraceAnalysisActive() const override;
+		CRI_API virtual void StopTraceAnalysis() override;
+		CRI_API virtual void OnOnlyTraceAtomChannelsStateChanged(const bool bOnlyTraceAtomChannels) override;
 
-		virtual bool AtomChannelsCanBeManuallyEnabled() const override;
+		CRI_API virtual bool AtomChannelsCanBeManuallyEnabled() const override;
+
+		CRI_API virtual void ExecuteConsoleCommand(const FString& InCommandStr) const override;
+
+		CRI_API virtual void SaveCacheSnapshot() override;
+
+		CRI_API virtual ETraceMode GetTraceMode() const override;
 
 #if !WITH_EDITOR
 		virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
 		virtual void RequestChannelUpdate() override;
 		virtual void ResetTicker() override;
 		virtual bool TraceControllerIsAvailable() const override;
+#else
+		virtual bool IsAtomInsightsTrace() const override { return bIsAtomInsightsTrace; }
 #endif
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnalysisStarting, const double /*Timestamp*/);
@@ -69,19 +86,25 @@ namespace Atom::Insights
 		void RestoreCachedChannels() const;
 
 #if !WITH_EDITOR
-		const UE::Trace::FStoreClient::FSessionInfo* GetCurrentAnalysisSessionInfo() const;
-		bool GetAtomTracesAreEnabled() const;
-		void SendDiscoveryRequestToTraceController() const;
+		CRI_API bool IsSessionInfoAvailable() const;
+		CRI_API bool GetAtomTracesAreEnabled() const;
+		CRI_API void SendDiscoveryRequestToTraceController() const;
+		CRI_API void OnSessionsUpdated();
 
 		bool Tick(float DeltaTime);
+#else
+		CRI_API void OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
 #endif
 
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
 		TArray<FString> ChannelsToRestore;
-		//FRewindDebugger RewindDebugger;
+		//FRewindDebuggerAtomInsightsRuntime RewindDebugger;
+
+		ETraceMode CurrentTraceMode = ETraceMode::None;
 
 		bool bTraceAnalysisHasStarted = false;
-		bool bStopTracingAfterAtomInsightsIsFinished = false;
+		bool bAtomTraceChannelsEnabled = false;
+		bool bIsAtomInsightsTrace = false;
 
 #if !WITH_EDITOR
 		FGuid InstanceID;
@@ -94,3 +117,5 @@ namespace Atom::Insights
 #endif
 	};
 } // namespace
+
+#undef CRI_API

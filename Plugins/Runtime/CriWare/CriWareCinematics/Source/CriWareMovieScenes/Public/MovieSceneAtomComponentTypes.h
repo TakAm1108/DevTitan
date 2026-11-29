@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "Layout/Margin.h"
 #include "Slate/WidgetTransform.h"
@@ -6,6 +6,7 @@
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieScenePropertySystemTypes.h"
 #include "EntitySystem/MovieScenePropertyTraits.h"
+#include "Runtime/Launch/Resources/Version.h"
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 7
 #include "EntitySystem/MovieScenePropertyMetaData.h"
 #else

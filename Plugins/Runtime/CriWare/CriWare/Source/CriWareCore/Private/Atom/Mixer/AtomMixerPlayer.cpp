@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Mixer/AtomMixerPlayer.h"
 
 #include "Templates/Function.h"
@@ -14,9 +14,7 @@
 #include "Atom/Mixer/AtomMixerSourceManager.h"
 
 // dev debug defines for output log
-//#define ATOM_SOUND_DEV_DEBUG
 //#define ATOM_SOUND_STATUS_DEBUG
-//#define ATOM_SOUND_INIT_DEBUG
 
 namespace Atom
 {
@@ -238,6 +236,11 @@ namespace Atom
 		FCriWareApi::criAtomExPlayback_Stop(PlaybackID);
 	}
 
+	int64 FAtomExPlayer::GetTime(FAtomPlaybackId PlaybackID)
+	{
+		return (int64)FCriWareApi::criAtomExPlayback_GetTime(PlaybackID);
+	}
+
 	bool FAtomExPlayer::Update()
 	{
 		FPlaybackEventInfo EventInfo;
@@ -304,11 +307,6 @@ namespace Atom
 				{
 					TSharedRef<IPlaybackListener> Listener = *ListenerPtr;
 					Listener->OnPlaybackEvent((IPlaybackListener::EPlaybackEvent)PlaybackEvent);
-					return;
-				}
-				if (PlaybackListeners.IsEmpty())
-				{
-					// no yet listeners - first
 					return;
 				}
 			}
@@ -659,7 +657,13 @@ namespace Atom
 		}
 	}
 
-	void FAtomExPlayer::Update3DSource(FCriAtomExSourcePtr& InExSource, const FTransform& InTransform, const FAtomAttenuationSettings* InAttenuationSettings, bool bSpatialize, bool bForceAttenuate)
+	void FAtomExPlayer::Update3DSource(FCriAtomExSourcePtr& InExSource, 
+		const FTransform& InTransform, 
+		const FAtomAttenuationSettings* InAttenuationSettings, 
+		float AttenuationScale, 
+		bool bSpatialize,
+		bool bForceAttenuate,
+		bool bForceSpatialize)
 	{
 		const float DistanceFactor = 0.01f; // UE5 (cm) to Atom (meters)
 		auto Pos = ToCriAtomExVector(InTransform.GetTranslation() * DistanceFactor);
@@ -683,42 +687,94 @@ namespace Atom
 		{
 			auto& AttenuationSettings = *InAttenuationSettings;
 
+			if (!AttenuationSettings.CanUseAtomAttenuation())
+			{
+				FCriWareApi::criAtomEx3dSource_SetAttenuationDistanceSetting(InExSource, CRI_FALSE);
+			}
+			else
+			{
+				// on/off
+				if (bForceAttenuate)
+				{
+					FCriWareApi::criAtomEx3dSource_SetAttenuationDistanceSetting(InExSource, AttenuationSettings.bAttenuate ? CRI_TRUE : CRI_FALSE);
+				}
+
+				if (AttenuationSettings.bAttenuate)
+				{
+					switch (AttenuationSettings.AttenuationShape)
+					{
+					case EAtomAttenuationShape::AtomSphere:
+						// disable cone, cuboid
+						FCriWareApi::criAtomEx3dSource_SetConeParameter(InExSource, 360.0f, 360.0f, 0.0f);
+						FCriWareApi::criAtomEx3dSource_SetCuboidExtent(InExSource, nullptr);
+						break;
+
+					case EAtomAttenuationShape::AtomCone:
+					{
+						float InnerAngle, OuterAngle = 0.0f;
+						const float OutsideLevel = AttenuationSettings.GetConeAnglesAndOutsideLevel(InnerAngle, OuterAngle);
+						FCriWareApi::criAtomEx3dSource_SetConeParameter(InExSource, InnerAngle * 2.0f, OuterAngle * 2.0f, OutsideLevel);
+						FCriWareApi::criAtomEx3dSource_SetCuboidExtent(InExSource, nullptr);
+						break;
+					}
+					case EAtomAttenuationShape::AtomCuboid:
+					{
+						CriAtomEx3dSourceCuboidExtent CuboidExtents = {};
+						CuboidExtents.depth = AttenuationSettings.AttenuationShapeExtents.X * 2.0f * DistanceFactor;
+						CuboidExtents.width = AttenuationSettings.AttenuationShapeExtents.Y * 2.0f * DistanceFactor;
+						CuboidExtents.height = AttenuationSettings.AttenuationShapeExtents.Z * 2.0f * DistanceFactor;
+
+						float InnerAngle, OuterAngle = 0.0f;
+						const float OutsideLevel = AttenuationSettings.GetConeAnglesAndOutsideLevel(InnerAngle, OuterAngle);
+						FCriWareApi::criAtomEx3dSource_SetConeParameter(InExSource, InnerAngle * 2.0f, OuterAngle * 2.0f, OutsideLevel);
+						FCriWareApi::criAtomEx3dSource_SetCuboidExtent(InExSource, &CuboidExtents);
+						break;
+					}
+					case EAtomAttenuationShape::AtomCapsule:
+					{
+						CriAtomEx3dSourceCuboidExtent CuboidExtents = {};
+						CuboidExtents.depth = 0.0f;
+						CuboidExtents.width = 0.0f;
+						CuboidExtents.height = AttenuationSettings.AttenuationShapeExtents.X * 2.0f * DistanceFactor;
+
+						FCriWareApi::criAtomEx3dSource_SetConeParameter(InExSource, 360.0f, 360.0f, 0.0f);
+						FCriWareApi::criAtomEx3dSource_SetCuboidExtent(InExSource, &CuboidExtents);
+						break;
+					}
+					default:
+						// unsupported Atom shape
+						check(false);
+					}
+
+					// Attenuation scale, 0.5 means half attenuation while 2.0 means twice attenuate. 
+					// In result it expands or shrinks the attenuation distance from the minimum distance.
+					const float FallOffDistance = AttenuationSettings.GetMaxFalloffDistance() / AttenuationScale;
+					const float MinDistance = AttenuationSettings.GetMinDimension() * DistanceFactor;
+					const float MaxDistance = (AttenuationSettings.GetMinDimension() + FallOffDistance) * DistanceFactor;
+
+					FCriWareApi::criAtomEx3dSource_SetMinMaxAttenuationDistance(InExSource, MinDistance, MaxDistance);
+				}
+			}
+
 			// on/off
-			if (bForceAttenuate)
+			if (bForceSpatialize)
 			{
-				FCriWareApi::criAtomEx3dSource_SetAttenuationDistanceSetting(InExSource, AttenuationSettings.bAttenuate ? CRI_TRUE : CRI_FALSE);
-			}
-
-			if (AttenuationSettings.bAttenuate)
-			{
-				if (AttenuationSettings.AttenuationShape == EAtomAttenuationShape::Sphere)
+				if (bSpatialize)
 				{
-					// disable cone
-					FCriWareApi::criAtomEx3dSource_SetConeParameter(InExSource, 360.0f, 360.0f, 0.0f);
+					// NonSpatializedRadius (interior pan field in ADX sdk)
+					const float SourceRadius = AttenuationSettings.NonSpatializedRadiusEnd * DistanceFactor;
+					const float InteriorDistance = FMath::Max(0.0f, AttenuationSettings.NonSpatializedRadiusStart - AttenuationSettings.NonSpatializedRadiusEnd) * DistanceFactor;
+
+					FCriWareApi::criAtomEx3dSource_SetInteriorPanField(InExSource, SourceRadius, InteriorDistance);
+					FCriWareApi::criAtomExPlayer_SetPanAngleType(ExPlayer, CRIATOMEX_PAN_ANGLE_TYPE_OFFSET);
 				}
-				else if (AttenuationSettings.AttenuationShape == EAtomAttenuationShape::Cone)
+				else
 				{
-					float InnerAngle = 0.0f;
-					float OuterAngle = 0.0f;
-					const float OutsideLevel = AttenuationSettings.GetConeAnglesAndOutsideLevel(InnerAngle, OuterAngle);
-
-					FCriWareApi::criAtomEx3dSource_SetConeParameter(InExSource, InnerAngle * 2.0f, OuterAngle * 2.0f, OutsideLevel);
+					// non spatialized
+					FCriWareApi::criAtomExPlayer_SetPanAngleType(ExPlayer, CRIATOMEX_PAN_ANGLE_TYPE_AMBIENCE_STRAIGHT);
 				}
-
-				const float MinDistance = AttenuationSettings.GetMinDimension() * DistanceFactor;
-				const float MaxDistance = AttenuationSettings.GetMaxDimension() * DistanceFactor;
-
-				FCriWareApi::criAtomEx3dSource_SetMinMaxAttenuationDistance(InExSource, MinDistance, MaxDistance);
 			}
 
-			if (bSpatialize)
-			{
-				// NonSpatializedRadius (interior pan field in ADX sdk)
-				const float SourceRadius = AttenuationSettings.NonSpatializedRadiusEnd * DistanceFactor;
-				const float InteriorDistance = FMath::Max(0.0f, AttenuationSettings.NonSpatializedRadiusStart - AttenuationSettings.NonSpatializedRadiusEnd) * DistanceFactor;
-
-				FCriWareApi::criAtomEx3dSource_SetInteriorPanField(InExSource, SourceRadius, InteriorDistance);
-			}
 			// Note: by default atom use the closest listener present
 			// update closest listener
 			//int32 Index = AtomRuntime->FindClosestListenerIndex(InTransform);
@@ -767,6 +823,7 @@ namespace Atom
 		const bool bIs3DCue = PlaybackInstance.SoundInfo.bIs3D;
 		const bool bAttenuate = AttenuationSettings ? AttenuationSettings->bAttenuate : false;
 		const bool bSpatialize = PlaybackInstance.GetUseSpatialization();
+		const float AttenuationScale = bAttenuate ? PlaybackInstance.GetDistanceAttenuationScale() : 1.0f;
 
 		if (bAllowSpatialization && (bIs3DCue || bAttenuate || bSpatialize))
 		{
@@ -781,6 +838,7 @@ namespace Atom
 			}
 
 			const bool bCanOverrideAttenuate = !bIs3DCue || bAttenuate;
+			const bool bCanOverrideSpatialize = !bIs3DCue || bSpatialize;
 
 			if (PlaybackInstance.MultiPositionType == EAtomMultiPositionType::SingleSource)
 			{
@@ -789,12 +847,12 @@ namespace Atom
 					if (ActiveSound->MultiPositions.IsEmpty())
 					{
 						// normal
-						Update3DSource(ExSource, PlaybackInstance.Transform, AttenuationSettings, bSpatialize, bCanOverrideAttenuate);
+						Update3DSource(ExSource, PlaybackInstance.Transform, AttenuationSettings, AttenuationScale, bSpatialize, bCanOverrideAttenuate, bCanOverrideSpatialize);
 					}
 					else
 					{
 						// use the first given position if exists.
-						Update3DSource(ExSource, PlaybackInstance.MultiPositions[0], AttenuationSettings, bSpatialize, bCanOverrideAttenuate);
+						Update3DSource(ExSource, PlaybackInstance.MultiPositions[0], AttenuationSettings, AttenuationScale, bSpatialize, bCanOverrideAttenuate, bCanOverrideSpatialize);
 					}
 				}
 			}
@@ -811,9 +869,11 @@ namespace Atom
 				{
 					if (ExSources[Index].IsValid() && PlaybackInstance.MultiPositions.IsValidIndex(Index))
 					{
-						Update3DSource(ExSources[Index], PlaybackInstance.MultiPositions[Index], AttenuationSettings, bSpatialize, bCanOverrideAttenuate);
+						Update3DSource(ExSources[Index], PlaybackInstance.MultiPositions[Index], AttenuationSettings, AttenuationScale, bSpatialize, bCanOverrideAttenuate, bCanOverrideSpatialize);
 					}
 				}
+
+				ApplyMultiPositionAttenuationNormalization(PlaybackInstance);
 			}
 		}
 		else
@@ -835,6 +895,49 @@ namespace Atom
 		return bIs3D;
 	}
 
+	void FAtomExPlayer::ApplyMultiPositionAttenuationNormalization(const FAtomPlaybackInstance& PlaybackInstance)
+	{
+		if (ExSourceList.IsValid())
+		{
+			if (PlaybackInstance.MultiPositionType == EAtomMultiPositionType::MultiDirections)
+			{
+				FCriWareApi::criAtomEx3dSourceList_SetVolumeAdjustmentType(ExSourceList, CRIATOMEX3DSOURCELIST_VOLUME_ADJUSTMENT_TYPE_LOUDEST_SOURCE_BASELINE);
+			}
+			else
+			{
+				FCriWareApi::criAtomEx3dSourceList_SetVolumeAdjustmentType(ExSourceList, CRIATOMEX3DSOURCELIST_VOLUME_ADJUSTMENT_TYPE_NONE);
+			}
+
+			if (PlaybackInstance.MultiPositionDensityHeadroomScale > 0.0f)
+			{
+				int32 NumAudibleSources = 0;
+
+				for (int Index = 0; Index < ExSources.Num(); ++Index)
+				{
+					if (ExSources[Index].IsValid() && PlaybackInstance.MultiPositions.IsValidIndex(Index))
+					{
+						float MaxDistance = 0.0f;
+						if (FCriWareApi::criAtomEx3dSource_GetMaxAttenuationDistance(ExSources[Index], &MaxDistance) == CRI_TRUE)
+						{
+							if (AtomRuntime->LocationIsAudible(PlaybackInstance.MultiPositions[Index].GetTranslation(), MaxDistance * 100.0f))
+							{
+								NumAudibleSources++;
+							}
+						}
+					}
+				}
+
+				if (NumAudibleSources > 1)
+				{
+					const float DensityHeadroomScale = PlaybackInstance.MultiPositionDensityHeadroomScale;
+					const float NormalizationMultiplier = 1.0f / FMath::Sqrt(1.0f + DensityHeadroomScale * (NumAudibleSources - 1));
+
+					const_cast<FAtomPlaybackInstance&>(PlaybackInstance).SetDistanceAttenuation(PlaybackInstance.GetDistanceAttenuation() * NormalizationMultiplier);
+				}
+			}
+		}
+	}
+
 	FAtomExPlayerGroup::FAtomExPlayerGroup(bool bInEnableVoiceLimitScope, bool bInEnableCategoryCueLimitScope)
 		: bEnableVoiceLimitScope(bInEnableVoiceLimitScope)
 		, bEnableCategoryCueLimitScope(bInEnableCategoryCueLimitScope)
@@ -848,7 +951,7 @@ namespace Atom
 
 	void FAtomExPlayerGroup::AddPlayer(FAtomExPlayer& Player)
 	{
-		if (ExSoundObject.IsValid() && !Player.IsExternal() && Player.IsInitialized())
+		if (ExSoundObject.IsValid() && !Player.IsExternal())
 		{
 			if (CriAtomExPlayerHn ExPlayerHandle = (CriAtomExPlayerHn)Player.GetNativeHandle())
 			{
@@ -859,7 +962,7 @@ namespace Atom
 
 	void FAtomExPlayerGroup::RemovePlayer(FAtomExPlayer& Player)
 	{
-		if (ExSoundObject.IsValid() && !Player.IsExternal() && Player.IsInitialized())
+		if (ExSoundObject.IsValid() && !Player.IsExternal())
 		{
 			if (CriAtomExPlayerHn ExPlayerHandle = (CriAtomExPlayerHn)Player.GetNativeHandle())
 			{

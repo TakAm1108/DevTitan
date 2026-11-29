@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -24,7 +24,11 @@
 #include "Atom/AtomSoundCue.h"
 #include "Atom/AtomSoundWave.h"
 #include "Atom/AtomRack.h"
+#include "Atom/AtomDebug.h"
+#include "Atom/AtomTraceUtil.h"
 #include "Atom/Mixer/AtomMixerPlayer.h"
+
+//#define ATOM_SOUND_DEV_DEBUG
 
 static int32 AtomOcclusionDisabledCvar = 0;
 FAutoConsoleVariableRef CVarAtomOcclusionEnabled(
@@ -114,6 +118,7 @@ FAtomActiveSound::FAtomActiveSound()
 	, bIsOccluded(false)
 	, bAsyncOcclusionPending(false)
 	, PlaybackTime(0.0f)
+	, PlaybackTimeUnscaled(0.0f)
 	, PlaybackTimeNonVirtualized(0.0f)
 	, MinCurrentPitch(1.0f)
 	, RequestedStartTime(0.0f)
@@ -130,6 +135,7 @@ FAtomActiveSound::FAtomActiveSound()
 	, MaxDistance(FAtomRuntime::GetMaxWorldDistance())
 	, LastLocation(FVector::ZeroVector)
 	, MultiPositionType(EAtomMultiPositionType::SingleSource)
+	, MultiPositionDensityHeadroomScale(0.0f)
 	, EnvelopeFollowerAttackTime(10)
 	, EnvelopeFollowerReleaseTime(100)
 	, bHasNewSourceBusSends(false)
@@ -670,12 +676,13 @@ void FAtomActiveSound::SetNewModulationRouting(const FAtomSoundModulationRouting
 	bModulationRoutingUpdated = true;
 }
 
-void FAtomActiveSound::SetMultiplePositions(const TArray<FTransform>& InPositions, EAtomMultiPositionType InMultiPositionType)
+void FAtomActiveSound::SetMultiplePositions(const TArray<FTransform>& InPositions, EAtomMultiPositionType InMultiPositionType, float InDensityHeadroomScale)
 {
 	if (Sound)
 	{
 		MultiPositionType = InMultiPositionType;
 		MultiPositions = InPositions;
+		MultiPositionDensityHeadroomScale = InDensityHeadroomScale;
 	}
 }
 
@@ -699,6 +706,10 @@ void FAtomActiveSound::Stop()
 {
 	if (AtomRuntime)
 	{
+#if ATOM_PROFILERTRACE_ENABLED
+		Atom::Trace::EventLog::SendActiveSoundEvent(*this, Atom::Trace::EventLog::ID::StopRequestActiveSound);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		AtomRuntime->AddSoundToStop(this);
 	}
 }
@@ -967,6 +978,7 @@ void FAtomActiveSound::UpdatePlaybackInstances(TArray<FAtomPlaybackInstance*>& I
 	ParseParams.CueBeatSyncOffset = CueBeatSyncOffset;
 
 	ParseParams.MultiPositionType = MultiPositionType;
+	ParseParams.MultiPositionDensityHeadroomScale = MultiPositionDensityHeadroomScale;
 	GetMultiplePositions(ParseParams.MultiPositions);
 
 	ParseParams.bEnableSourceBusSends = Sound->bEnableSourceBusSends;
@@ -1510,7 +1522,7 @@ void FAtomActiveSound::CheckOcclusion(const FVector ListenerLocation, const FVec
 	}
 	else
 	{
-		CurrentOcclusionFilterFrequency.Set(MAX_FILTER_FREQUENCY, InterpolationTime);
+		CurrentOcclusionFilterFrequency.Set(ATOM_MAX_FILTER_FREQUENCY, InterpolationTime);
 		CurrentOcclusionVolumeAttenuation.Set(1.0f, InterpolationTime);
 	}
 
@@ -1650,7 +1662,7 @@ float FAtomActiveSound::GetAttenuationFrequency(const FAtomAttenuationSettings* 
 		}
 	}
 
-	return FMath::Clamp<float>(OutputFrequency, MIN_FILTER_FREQUENCY, MAX_FILTER_FREQUENCY);
+	return FMath::Clamp<float>(OutputFrequency, ATOM_MIN_FILTER_FREQUENCY, ATOM_MAX_FILTER_FREQUENCY);
 }
 
 bool FAtomActiveSound::GetAlwaysPlay() const
@@ -1868,22 +1880,26 @@ void FAtomActiveSound::UpdateAttenuation(float DeltaTime, FAtomSoundParseParamet
 			}
 		}
 
-		/*if (Settings->AttenuationShape == EAttenuationShape::Sphere)
+		if (Settings->CanUseAtomAttenuation())
 		{
-			// Update attenuation data in-case it hasn't been updated
-			ParseParams.DistanceAttenuation *= Settings->AttenuationEval(ListenerData.AttenuationDistance, Settings->FalloffDistance, FocusDataToApply.DistanceScale);
+			// pass DistanceScale to Atom
+			ParseParams.DistanceAttenuationScale = FocusDataToApply.DistanceScale;
 		}
 		else
 		{
-			const FVector ListenerTranslation = ListenerData.ListenerTransform.GetTranslation();
-			ParseParams.DistanceAttenuation *= Settings->Evaluate(ParseParams.Transform, ListenerTranslation, FocusDataToApply.DistanceScale);
-		}*/
-
-		// ===> GET info from ATOM SYSTEM HERE -> debug_get_distance
-
-		//FCriWareApi::criAtomExDebug_GetResourcesInfo ....
+			// Unreal attenation evaluation
+			if (Settings->AttenuationShape == EAtomAttenuationShape::Sphere)
+			{
+				// Update attenuation data in-case it hasn't been updated
+				ParseParams.DistanceAttenuation *= Settings->AttenuationEval(ListenerData.AttenuationDistance, Settings->FalloffDistance, FocusDataToApply.DistanceScale);
+			}
+			else
+			{
+				const FVector ListenerTranslation = ListenerData.ListenerTransform.GetTranslation();
+				ParseParams.DistanceAttenuation *= Settings->Evaluate(ParseParams.Transform, ListenerTranslation, FocusDataToApply.DistanceScale);
+			}
+		}
 	}
-
 
 	// Only do occlusion traces if the sound is audible and we're not using a occlusion plugin
 	if (Settings->bEnableOcclusion)

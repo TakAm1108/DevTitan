@@ -1,4 +1,4 @@
-﻿
+
 using UnrealBuildTool;
 
 public class CriWareLinuxSettings : ModuleRules

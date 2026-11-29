@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Mixer/AtomMixerSubmix.h"
 
 #include "Async/Async.h"
@@ -6,15 +6,18 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "DSP/FloatArrayMath.h"
 #include "Algo/Accumulate.h"
+#include "Sound/SoundSubmix.h"
 
-#include "Atom/Mixer/AtomMixer.h"
-#include "Atom/Mixer/AtomMixerTrace.h"
+#include "CriWareCoreSettings.h"
 #include "Atom/Mixer/AtomMixerSourceManager.h"
 #include "Atom/AtomRuntime.h"
+#include "Atom/AtomRuntimeManager.h"
+#include "Atom/AtomDebug.h"
 #include "Atom/AtomThread.h"
 #include "Atom/AtomEffectPreset.h"
+#include "Atom/AtomRackSubmixListener.h"
 #include "Atom/AtomRack.h"
-#include "Atom/AtomBus.h"
+#include "CriWare.h"
 
 /*static int32 AtomBypassAllBusEffectsCVar = 0;
 FAutoConsoleVariableRef CVarAtomBypassAllBusEffects(
@@ -37,11 +40,82 @@ DEFINE_STAT(STAT_AtomMixerSubmixes);
 
 #if ATOM_PROFILERTRACE_ENABLED
 
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixLoaded)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(int32, NumChannels)
+	UE_TRACE_EVENT_FIELD(bool, IsMainSubmix)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixHasActivity)
-UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
-UE_TRACE_EVENT_FIELD(uint32, SubmixID)
-UE_TRACE_EVENT_FIELD(double, Timestamp)
-UE_TRACE_EVENT_FIELD(bool, HasActivity)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, HasActivity)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixEnvelopeFollowerEnabled)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, EnvelopeFollowerEnabled)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixLevelMeterEnabled)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, LevelMeterEnabled)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixEnvelopeValues)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(float[], EnvelopeValues)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixLevelMeterValues)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(float[], PeakValues)
+	UE_TRACE_EVENT_FIELD(float[], PeakHoldValues)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixLoudnessValues)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(float, Momentary)
+	UE_TRACE_EVENT_FIELD(float, ShortTerm)
+	UE_TRACE_EVENT_FIELD(float, Integrated)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixTruePeakValue)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(float, TruePeakMaxValueDb)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixUnloaded)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixToSubmixSend)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, SenderID)
+	UE_TRACE_EVENT_FIELD(uint32, ReceiverID)
+	UE_TRACE_EVENT_FIELD(float, SendLevel)
+#if WITH_EDITORONLY_DATA
+	UE_TRACE_EVENT_FIELD(uint8, SendType)
+#endif // WITH_EDITORONLY_DATA
 UE_TRACE_EVENT_END()
 
 #endif // ATOM_PROFILERTRACE_ENABLED
@@ -104,6 +178,69 @@ namespace Atom
 			case EAtomFFTPeakInterpolationMethod::ConstantQ:
 			default:												return EBandType::ConstantQ;
 			}
+		}
+	}
+
+	namespace FMixerSubmixPrivate
+	{
+		bool IsAudioBufferSilent(const FAlignedFloatBuffer& InAudioBuffer)
+		{
+			// Extremely cheap silent buffer detection: as soon as we hit a sample which isn't silent, we flag we're not silent
+			bool bIsSilent = true;
+
+			int32 Index = 0;
+
+#if PLATFORM_ENABLE_VECTORINTRINSICS
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
+			int SimdNum = InAudioBuffer.Num() & 0xFFFFFFF0;
+			for (; Index < SimdNum; Index += 16)
+			{
+				VectorRegister4x4Float Samples = VectorLoad16(&InAudioBuffer[Index]);
+
+				if (VectorAnyGreaterThan(VectorAbs(Samples.val[0]), GlobalVectorConstants::SmallNumber) ||
+					VectorAnyGreaterThan(VectorAbs(Samples.val[1]), GlobalVectorConstants::SmallNumber) ||
+					VectorAnyGreaterThan(VectorAbs(Samples.val[2]), GlobalVectorConstants::SmallNumber) ||
+					VectorAnyGreaterThan(VectorAbs(Samples.val[3]), GlobalVectorConstants::SmallNumber))
+				{
+					bIsSilent = false;
+					Index = INT_MAX;
+					break;
+				}
+			}
+#else
+			int SimdNum = InAudioBuffer.Num() & 0xFFFFFFF0;
+			for (; Index < SimdNum; Index += 16)
+			{
+				const VectorRegister4Float Samples0 = VectorLoad(&InAudioBuffer[Index]);
+				const VectorRegister4Float Samples1 = VectorLoad(&InAudioBuffer[Index + 4]);
+				const VectorRegister4Float Samples2 = VectorLoad(&InAudioBuffer[Index + 8]);
+				const VectorRegister4Float Samples3 = VectorLoad(&InAudioBuffer[Index + 12]);
+
+				if (VectorAnyGreaterThan(VectorAbs(Samples0), GlobalVectorConstants::SmallNumber) ||
+					VectorAnyGreaterThan(VectorAbs(Samples1), GlobalVectorConstants::SmallNumber) ||
+					VectorAnyGreaterThan(VectorAbs(Samples2), GlobalVectorConstants::SmallNumber) ||
+					VectorAnyGreaterThan(VectorAbs(Samples3), GlobalVectorConstants::SmallNumber))
+				{
+					bIsSilent = false;
+					Index = INT_MAX;
+					break;
+				}
+			}
+#endif
+#endif
+
+			// Finish to the end of the buffer or check each sample if vector intrinsics are disabled
+			for (; Index < InAudioBuffer.Num(); ++Index)
+			{
+				// As soon as we hit a non-silent sample, we're not silent
+				if (FMath::Abs(InAudioBuffer[Index]) > SMALL_NUMBER)
+				{
+					bIsSilent = false;
+					break;
+				}
+			}
+
+			return bIsSilent;
 		}
 	}
 
@@ -182,6 +319,11 @@ namespace Atom
 
 		FilterBusIndex = INDEX_NONE;
 
+		if (SubmixListener.IsValid())
+		{
+			StopSendRackPCMOutputToUnrealSubmix();
+		}
+
 		//ClearSoundEffectSubmixes();
 		
 		//if (RecoverRecordingOnShutdownCVar && OwningSubmixObject.IsValid() && bIsRecording)
@@ -194,6 +336,17 @@ namespace Atom
 		//		MutableSubmix->StopRecordingOutput(MixerDevice, EAudioRecordingExportType::WavFile, InterruptedFileName, FString());
 		//	}
 		//}
+
+#if ATOM_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+		if (bChannelEnabled)
+		{
+			UE_TRACE_LOG(CriWareAtom, SubmixUnloaded, AtomChannel)
+				<< SubmixUnloaded.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SubmixUnloaded.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+				<< SubmixUnloaded.Timestamp(FPlatformTime::Cycles64());
+		}
+#endif // ATOM_PROFILERTRACE_ENABLED
 	}
 
 	void FMixerSubmix::Init(const UAtomBus* InAtomBus, bool bAllowReInit)
@@ -201,7 +354,24 @@ namespace Atom
 		check(IsInAtomThread());
 		if (InAtomBus != nullptr)
 		{
-			SubmixName = InAtomBus->GetName();
+			SubmixName = InAtomBus->GetPathName(InAtomBus->GetRack()->GetOuter());
+
+#if ATOM_PROFILERTRACE_ENABLED
+			SubmixPathName = InAtomBus->GetPathName();
+
+			const UAtomSoundfieldEndpoint* SoundfieldEndpoint = FAtomRuntime::AreAtomBusEndpointsEnabled() ? Cast<UAtomSoundfieldEndpoint>(InAtomBus->Endpoint) : nullptr;
+			if (SoundfieldEndpoint)
+			{
+				const EAtomSoundfieldRendererType BusType = SoundfieldEndpoint->SoundfieldRendererType;
+				bIsObjectBased = (BusType == EAtomSoundfieldRendererType::SoundObject || BusType == EAtomSoundfieldRendererType::Ambisonics);
+			}
+			else if (const UAtomSoundfieldRack* SoundfieldRack = Cast<UAtomSoundfieldRack>(InAtomBus->GetRack()))
+			{
+				const EAtomSoundfieldRendererType RackType = SoundfieldRack->GetRackType();
+				bIsObjectBased = (RackType == EAtomSoundfieldRendererType::SoundObject || RackType == EAtomSoundfieldRendererType::Ambisonics);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 			bIsMainDspBus = InAtomBus->IsMainBus();
 
 			SampleRate = AtomRuntime->GetRackSampleRate(InAtomBus->GetRack());
@@ -231,6 +401,20 @@ namespace Atom
 				SetupSoundfieldStreams(EncodingSettings, Effects, SoundfieldFactory);
 			}*/
 		}
+
+#if ATOM_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+		if (bChannelEnabled)
+		{
+			UE_TRACE_LOG(CriWareAtom, SubmixLoaded, AtomChannel)
+				<< SubmixLoaded.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SubmixLoaded.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+				<< SubmixLoaded.Timestamp(FPlatformTime::Cycles64())
+				<< SubmixLoaded.Name(*OwningAtomBusObject->GetPathName())
+				<< SubmixLoaded.NumChannels(NumChannels)
+				<< SubmixLoaded.IsMainSubmix(InAtomBus == &AtomRuntime->GetMainSubmixObject());
+		}
+#endif // ATOM_PROFILERTRACE_ENABLED
 	}
 
 	void FMixerSubmix::InitInternal()
@@ -321,11 +505,17 @@ namespace Atom
 					//	return;
 					//}
 
-					//FString BusName = AtomBus->GetBusName();
-					//FCriWareApi::criAtomExAsrRack_SetBusFilterCallbackByName(RackID, TCHAR_TO_UTF8(*BusName), FMixerSubmix_NativeCallbacks::OnPreEffectFilter, FMixerSubmix_NativeCallbacks::OnPostEffectFilter, this);
+					FString BusName = AtomBus->GetBusName();
+
+					if (FAtomRuntime::AreAtomBusEndpointsEnabled())
+					{
+						NumChannels = FCriWareApi::criAtomExAsrRack_GetNumBusChannelsByName(RackID, TCHAR_TO_UTF8(*BusName));
+					}
+
+					FCriWareApi::criAtomExAsrRack_SetBusFilterCallbackByName(RackID, TCHAR_TO_UTF8(*BusName), FMixerSubmix_NativeCallbacks::OnPreEffectFilter, FMixerSubmix_NativeCallbacks::OnPostEffectFilter, this);
 
 					int BusIndex = AtomBus->GetBusIndex();
-					FCriWareApi::criAtomExAsrRack_SetBusFilterCallback(RackID, BusIndex, FMixerSubmix_NativeCallbacks::OnPreEffectFilter, FMixerSubmix_NativeCallbacks::OnPostEffectFilter, this);
+					//FCriWareApi::criAtomExAsrRack_SetBusFilterCallback(RackID, BusIndex, FMixerSubmix_NativeCallbacks::OnPreEffectFilter, FMixerSubmix_NativeCallbacks::OnPostEffectFilter, this);
 					FilterBusIndex = BusIndex;
 				}
 				else
@@ -443,6 +633,24 @@ namespace Atom
 		ATOM_MIXER_CHECK_AUDIO_THREAD(AtomRuntime);
 
 		PumpCommandQueue();
+
+		// 
+		if (RackID != INDEX_NONE)
+		{
+			// Register/unregister rack with Unreal submix listener if not yet
+			if (AtomRuntime->IsUsingUnrealSoundRenderer() && !SubmixListener.IsValid())
+			{
+				// check if unreal audio main device is available
+				if (GEngine && GEngine->GetMainAudioDevice())
+				{
+					StartSendRackPCMOutputToUnrealSubmix();
+				}
+			}
+			else if (!AtomRuntime->IsUsingUnrealSoundRenderer() && SubmixListener.IsValid())
+			{
+				StopSendRackPCMOutputToUnrealSubmix();
+			}
+		}
 	}
 
 	//this from AtomRuntime game thread
@@ -505,6 +713,57 @@ namespace Atom
 			}
 		}
 
+#if ENABLE_ATOM_DEBUG
+		// Apply debug mute/solo state (independent from the real bus Volume above, matches Atom Craft's own mute).
+		if (RackID != INDEX_NONE && OwningAtomBusObject.IsValid())
+		{
+			if (FAtomRuntimeManager* RuntimeManager = GCriWare->GetAtomRuntimeManager())
+			{
+				const Atom::FAtomDebugger& Debugger = RuntimeManager->GetDebugger();
+
+				// A bus's own name is only unique within its owning Rack (e.g. every rack has a "MasterOutBus"),
+				// so key the debug mute/solo state off the full path instead - matches the identity used on the
+				// Insights side (see SAtomSignalFlowGraphNode.cpp).
+				const FName BusFName(OwningAtomBusObject->GetPathName());
+				const bool bShouldBeMuted = Debugger.IsMuteBus(BusFName) || (Debugger.HasAnySoloedBus() && !Debugger.IsSoloBus(BusFName));
+
+				if (bShouldBeMuted != bIsDebugMuted)
+				{
+					bIsDebugMuted = bShouldBeMuted;
+					FCriWareApi::criAtomExAsrRack_SetBusMuteByName(RackID, TCHAR_TO_UTF8(*OwningAtomBusObject->GetBusName()), bIsDebugMuted ? CRI_TRUE : CRI_FALSE);
+				}
+			}
+		}
+#endif // ENABLE_ATOM_DEBUG
+
+#if ATOM_PROFILERTRACE_ENABLED
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel))
+		{
+			if (const UAtomBus* AtomBus = Cast<const UAtomBus>(OwningAtomBusObject))
+			{
+				for (const FAtomBusSend& Send : AtomBus->Sends)
+				{
+					if (Send.DestinationBus == nullptr)
+					{
+						continue;
+					}
+
+					UE_TRACE_LOG(CriWareAtom, SubmixToSubmixSend, AtomChannel)
+						<< SubmixToSubmixSend.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+						<< SubmixToSubmixSend.Timestamp(FPlatformTime::Cycles64())
+						<< SubmixToSubmixSend.SenderID(GetTypeHash(AtomBus->GetPathName()))
+						<< SubmixToSubmixSend.ReceiverID(GetTypeHash(Send.DestinationBus->GetPathName()))
+						<< SubmixToSubmixSend.SendLevel(Send.Level)
+#if WITH_EDITORONLY_DATA
+						<< SubmixToSubmixSend.SendType(static_cast<uint8>(Send.SendType));
+#else
+						;
+#endif // WITH_EDITORONLY_DATA
+				}
+			}
+		}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		// Get rendered samples count from ASR rack if requested
 		if (bIsMainDspBus && RackID != INDEX_NONE)
 		{
@@ -536,6 +795,44 @@ namespace Atom
 				};
 
 				OnAtomRackPerformanceMonitorResult.Broadcast(PerformanceMonitorResult);
+			}
+		}
+
+		if (bIsBusLevelMeterMeasuring && RackID != INDEX_NONE && OwningAtomBusObject.IsValid())
+		{
+			const FString& AnalyzerBusName = OwningAtomBusObject->GetBusName();
+
+#if !UE_BUILD_SHIPPING
+			const int32 SdkNumChannels = FCriWareApi::criAtomExAsrRack_GetNumBusChannelsByName(RackID, TCHAR_TO_UTF8(*AnalyzerBusName));
+			UE_CLOG(SdkNumChannels != NumChannels, LogCriWareAtomMixer, Warning,
+				TEXT("Bus level meter channel count mismatch for '%s': submix NumChannels=%d, SDK reports %d"),
+				*AnalyzerBusName, NumChannels, SdkNumChannels);
+#endif // !UE_BUILD_SHIPPING
+
+			if (NumChannels > 0)
+			{
+				TArray<float> PeakLevels;
+				PeakLevels.SetNumZeroed(NumChannels);
+				FCriWareApi::criAtomExAsrRack_GetBusPeakLevelByName(RackID, TCHAR_TO_UTF8(*AnalyzerBusName), PeakLevels.GetData(), NumChannels);
+				Audio::ArrayClampInPlace(PeakLevels, 0.f, 1.f);
+
+				TArray<float> PeakHoldLevels;
+				PeakHoldLevels.SetNumZeroed(NumChannels);
+				FCriWareApi::criAtomExAsrRack_GetBusPeakHoldLevelByName(RackID, TCHAR_TO_UTF8(*AnalyzerBusName), PeakHoldLevels.GetData(), NumChannels);
+				Audio::ArrayClampInPlace(PeakHoldLevels, 0.f, 1.f);
+
+#if ATOM_PROFILERTRACE_ENABLED
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+				if (bChannelEnabled)
+				{
+					UE_TRACE_LOG(CriWareAtom, SubmixLevelMeterValues, AtomChannel)
+						<< SubmixLevelMeterValues.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+						<< SubmixLevelMeterValues.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+						<< SubmixLevelMeterValues.Timestamp(FPlatformTime::Cycles64())
+						<< SubmixLevelMeterValues.PeakValues(PeakLevels.GetData(), NumChannels)
+						<< SubmixLevelMeterValues.PeakHoldValues(PeakHoldLevels.GetData(), NumChannels);
+				}
+#endif // ATOM_PROFILERTRACE_ENABLED
 			}
 		}
 	}
@@ -647,7 +944,7 @@ namespace Atom
 
 			// Perform envelope following per channel
 			FScopeLock EnvelopeScopeLock(&EnvelopeCriticalSection);
-			FMemory::Memset(EnvelopeValues, sizeof(float) * AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+			EnvelopeValues.SetNumZeroed(FMath::Max(InNumChannels, 0));
 
 			if (InNumChannels > 0)
 			{
@@ -662,8 +959,20 @@ namespace Atom
 
 				check(EnvValues.Num() == InNumChannels);
 
-				FMemory::Memcpy(EnvelopeValues, EnvValues.GetData(), sizeof(float) * InNumChannels);
-				Audio::ArrayClampInPlace(MakeArrayView(EnvelopeValues, InNumChannels), 0.f, 1.f);
+				EnvelopeValues = EnvValues;
+				Audio::ArrayClampInPlace(EnvelopeValues, 0.f, 1.f);
+
+#if ATOM_PROFILERTRACE_ENABLED
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+				if (bChannelEnabled && OwningAtomBusObject.IsValid())
+				{
+					UE_TRACE_LOG(CriWareAtom, SubmixEnvelopeValues, AtomChannel)
+						<< SubmixEnvelopeValues.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+						<< SubmixEnvelopeValues.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+						<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
+						<< SubmixEnvelopeValues.EnvelopeValues(EnvelopeValues.GetData(), InNumChannels);
+				}
+#endif // ATOM_PROFILERTRACE_ENABLED
 			}
 
 			EnvelopeNumChannels = InNumChannels;
@@ -696,58 +1005,11 @@ namespace Atom
 		//Audio::ArrayMixIn(InputBuffer, OutAudioBuffer);
 
 #if ATOM_PROFILERTRACE_ENABLED
-		if (OwningAtomBusObject.IsValid())
-		{
-			// Extremely cheap silent buffer detection: as soon as we hit a sample which isn't silent, we flag we're not silent
-			bool bIsNowSilent = true;
-			int i = 0;
-#if PLATFORM_ENABLE_VECTORINTRINSICS
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
-			int SimdNum = InOutBuffer.Num() & 0xFFFFFFF0;
-			for (; i < SimdNum; i += 16)
-			{
-				VectorRegister4x4Float Samples = VectorLoad16(&InOutBuffer[i]);
-				if (   VectorAnyGreaterThan(VectorAbs(Samples.val[0]), GlobalVectorConstants::SmallNumber)
-					|| VectorAnyGreaterThan(VectorAbs(Samples.val[1]), GlobalVectorConstants::SmallNumber)
-					|| VectorAnyGreaterThan(VectorAbs(Samples.val[2]), GlobalVectorConstants::SmallNumber)
-					|| VectorAnyGreaterThan(VectorAbs(Samples.val[3]), GlobalVectorConstants::SmallNumber))
-				{
-					bIsNowSilent = false;
-					i = INT_MAX;
-					break;
-				}
-			}
-#else
-			int SimdNum = InOutBuffer.Num() & 0xFFFFFFF0;
-			for (; i < SimdNum; i += 16)
-			{
-				const VectorRegister4Float Samples0 = VectorLoad(&InOutBuffer[i]);
-				const VectorRegister4Float Samples1 = VectorLoad(&InOutBuffer[i + 4]);
-				const VectorRegister4Float Samples2 = VectorLoad(&InOutBuffer[i + 8]);
-				const VectorRegister4Float Samples3 = VectorLoad(&InOutBuffer[i + 12]);
+		const bool bShouldTraceHasActivityMsg = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel) && OwningAtomBusObject.IsValid();
 
-				if (VectorAnyGreaterThan(VectorAbs(Samples0), GlobalVectorConstants::SmallNumber) ||
-					VectorAnyGreaterThan(VectorAbs(Samples1), GlobalVectorConstants::SmallNumber) ||
-					VectorAnyGreaterThan(VectorAbs(Samples2), GlobalVectorConstants::SmallNumber) ||
-					VectorAnyGreaterThan(VectorAbs(Samples3), GlobalVectorConstants::SmallNumber))
-				{
-					bIsNowSilent = false;
-					i = INT_MAX;
-					break;
-				}
-			}
-#endif
-#endif
-			// Finish to the end of the buffer or check each sample if vector intrinsics are disabled
-			for (; i < InOutBuffer.Num(); ++i)
-			{
-				// As soon as we hit a non-silent sample, we're not silent
-				if (FMath::Abs(InOutBuffer[i]) > SMALL_NUMBER)
-				{
-					bIsNowSilent = false;
-					break;
-				}
-			}
+		if (bShouldTraceHasActivityMsg)
+		{
+			bool bIsNowSilent = FMixerSubmixPrivate::IsAudioBufferSilent(InOutBuffer);
 
 			UE_TRACE_LOG(CriWareAtom, SubmixHasActivity, AtomChannel)
 				<< SubmixHasActivity.RuntimeID(AtomRuntime->GetAtomRuntimeID())
@@ -755,15 +1017,15 @@ namespace Atom
 				<< SubmixHasActivity.Timestamp(FPlatformTime::Cycles64())
 				<< SubmixHasActivity.HasActivity(!bIsNowSilent);
 
-			// Also send an event for main bus as rack
-			if (bIsMainDspBus && RackID != INDEX_NONE)
+			// Also send an event for a main bus as rack
+			/*if (bIsMainDspBus && RackID != INDEX_NONE)
 			{
 				UE_TRACE_LOG(CriWareAtom, SubmixHasActivity, AtomChannel)
 					<< SubmixHasActivity.RuntimeID(AtomRuntime->GetAtomRuntimeID())
 					<< SubmixHasActivity.SubmixID(GetTypeHash(OwningAtomBusObject->GetRack()->GetPathName()))
 					<< SubmixHasActivity.Timestamp(FPlatformTime::Cycles64())
 					<< SubmixHasActivity.HasActivity(!bIsNowSilent);
-			}
+			}*/
 		}
 #endif
 	}
@@ -809,18 +1071,83 @@ namespace Atom
 			EnvelopeFollower.Init(EnvelopeFollowerInitParams);
 
 			// Zero out any previous envelope values which may have been in the array before starting up
-			for (int32 ChannelIndex = 0; ChannelIndex < ATOM_MAX_DSP_CHANNELS; ++ChannelIndex)
-			{
-				EnvelopeValues[ChannelIndex] = 0.0f;
-			}
+			EnvelopeValues.SetNumZeroed(EnvelopeFollowerInitParams.NumChannels);
 
 			bIsEnvelopeFollowing = true;
+
+#if ATOM_PROFILERTRACE_ENABLED
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+			if (bChannelEnabled && OwningAtomBusObject.IsValid())
+			{
+				UE_TRACE_LOG(CriWareAtom, SubmixEnvelopeFollowerEnabled, AtomChannel)
+					<< SubmixEnvelopeFollowerEnabled.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< SubmixEnvelopeFollowerEnabled.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+					<< SubmixEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(true);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
 		}
 	}
 
 	void FMixerSubmix::StopEnvelopeFollowing()
 	{
 		bIsEnvelopeFollowing = false;
+
+#if ATOM_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+		if (bChannelEnabled && OwningAtomBusObject.IsValid())
+		{
+			UE_TRACE_LOG(CriWareAtom, SubmixEnvelopeFollowerEnabled, AtomChannel)
+				<< SubmixEnvelopeFollowerEnabled.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SubmixEnvelopeFollowerEnabled.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+				<< SubmixEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+				<< SubmixEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
+		}
+#endif // ATOM_PROFILERTRACE_ENABLED
+	}
+
+	void FMixerSubmix::StartBusLevelMeterMeasuring()
+	{
+		if (!bIsBusLevelMeterMeasuring && RackID != INDEX_NONE && OwningAtomBusObject.IsValid())
+		{
+			CriAtomExAsrBusAnalyzerConfig AnalyzerConfig;
+			criAtomExAsr_SetDefaultConfigForBusAnalyzer(&AnalyzerConfig);
+			FCriWareApi::criAtomExAsrRack_AttachBusAnalyzerByName(RackID, TCHAR_TO_UTF8(*OwningAtomBusObject->GetBusName()), &AnalyzerConfig);
+			bIsBusLevelMeterMeasuring = true;
+
+#if ATOM_PROFILERTRACE_ENABLED
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+			if (bChannelEnabled)
+			{
+				UE_TRACE_LOG(CriWareAtom, SubmixLevelMeterEnabled, AtomChannel)
+					<< SubmixLevelMeterEnabled.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< SubmixLevelMeterEnabled.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+					<< SubmixLevelMeterEnabled.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixLevelMeterEnabled.LevelMeterEnabled(true);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
+		}
+	}
+
+	void FMixerSubmix::StopBusLevelMeterMeasuring()
+	{
+		if (bIsBusLevelMeterMeasuring && RackID != INDEX_NONE && OwningAtomBusObject.IsValid())
+		{
+			FCriWareApi::criAtomExAsrRack_DetachBusAnalyzerByName(RackID, TCHAR_TO_UTF8(*OwningAtomBusObject->GetBusName()));
+
+#if ATOM_PROFILERTRACE_ENABLED
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+			if (bChannelEnabled)
+			{
+				UE_TRACE_LOG(CriWareAtom, SubmixLevelMeterEnabled, AtomChannel)
+					<< SubmixLevelMeterEnabled.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< SubmixLevelMeterEnabled.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+					<< SubmixLevelMeterEnabled.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixLevelMeterEnabled.LevelMeterEnabled(false);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
+		}
+		bIsBusLevelMeterMeasuring = false;
 	}
 
 	void FMixerSubmix::AddEnvelopeFollowerDelegate(const FOnAtomBusEnvelopeBP& OnAtomBusEnvelopeBP)
@@ -1073,10 +1400,10 @@ namespace Atom
 
 		if (bIsMainDspBus && RackID != INDEX_NONE)
 		{
-			if (bIsLoudnessMeterMeasuring)
+			if (LoudnessMeterMeasuringRefCount++ > 0)
 			{
-				// Calling twice attach() causes a warning and the stop of the previous.
-				StopLoudnessMeterMeasuring();
+				// Already attached for another caller (widget and/or trace); just share it.
+				return;
 			}
 
 			bIsLoudnessMeterMeasuring = true;
@@ -1098,11 +1425,14 @@ namespace Atom
 	{
 		ensure(IsInAtomThread());
 
-		if (bIsLoudnessMeterMeasuring)
+		if (LoudnessMeterMeasuringRefCount > 0 && --LoudnessMeterMeasuringRefCount == 0)
 		{
-			FCriWareApi::criAtomExAsrRack_DetachLoudnessMeter(RackID);
+			if (bIsLoudnessMeterMeasuring)
+			{
+				FCriWareApi::criAtomExAsrRack_DetachLoudnessMeter(RackID);
+			}
+			bIsLoudnessMeterMeasuring = false;
 		}
-		bIsLevelMeterMeasuring = false;
 	}
 
 	void FMixerSubmix::ResetLoudnessMeterMeasuring()
@@ -1135,10 +1465,10 @@ namespace Atom
 
 		if (bIsMainDspBus && RackID != INDEX_NONE)
 		{
-			if (bIsTruePeakMeterMeasuring)
+			if (TruePeakMeterMeasuringRefCount++ > 0)
 			{
-				// Calling twice attach() causes a warning and the stop of the previous.
-				StopTruePeakMeterMeasuring();
+				// Already attached for another caller (widget and/or trace); just share it.
+				return;
 			}
 
 			bIsTruePeakMeterMeasuring = true;
@@ -1161,11 +1491,14 @@ namespace Atom
 	{
 		ensure(IsInAtomThread());
 
-		if (bIsTruePeakMeterMeasuring && bIsMainDspBus && RackID != INDEX_NONE)
+		if (TruePeakMeterMeasuringRefCount > 0 && --TruePeakMeterMeasuringRefCount == 0)
 		{
-			FCriWareApi::criAtomExAsrRack_DetachTruePeakMeter(RackID);
+			if (bIsTruePeakMeterMeasuring && bIsMainDspBus && RackID != INDEX_NONE)
+			{
+				FCriWareApi::criAtomExAsrRack_DetachTruePeakMeter(RackID);
+			}
+			bIsTruePeakMeterMeasuring = false;
 		}
-		bIsTruePeakMeterMeasuring = false;
 	}
 
 	void FMixerSubmix::AddTruePeakMeterDelegate(const FOnAtomRackTruePeakMeterMeasureBP& OnAtomRackTruePeakMeterMeasureBP)
@@ -1271,8 +1604,7 @@ namespace Atom
 
 				if (EnvelopeNumChannels > 0)
 				{
-					EnvelopeData.AddUninitialized(EnvelopeNumChannels);
-					FMemory::Memcpy(EnvelopeData.GetData(), EnvelopeValues, sizeof(float) * EnvelopeNumChannels);
+					EnvelopeData = EnvelopeValues;
 				}
 			}
 
@@ -1382,7 +1714,20 @@ namespace Atom
 			const float ShortTerm = LoudnessInfo.short_term;
 			const float Integrated = LoudnessInfo.integrated;
 			LoudnessMeterMeasure = { Momentary, ShortTerm, Integrated };
-		
+
+#if ATOM_PROFILERTRACE_ENABLED
+			if (bIsMainDspBus && OwningAtomBusObject.IsValid() && UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel))
+			{
+				UE_TRACE_LOG(CriWareAtom, SubmixLoudnessValues, AtomChannel)
+					<< SubmixLoudnessValues.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< SubmixLoudnessValues.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+					<< SubmixLoudnessValues.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixLoudnessValues.Momentary(Momentary)
+					<< SubmixLoudnessValues.ShortTerm(ShortTerm)
+					<< SubmixLoudnessValues.Integrated(Integrated);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 			// Broadcast to any bound delegates
 			if (OnAtomRackLoudnessMeterMeasure.IsBound())
 			{
@@ -1407,6 +1752,23 @@ namespace Atom
 					TruePeakMeterMeasures[ChannelIndex] = { Level, HoldLevel };
 				}
 			}
+
+#if ATOM_PROFILERTRACE_ENABLED
+			if (bIsMainDspBus && OwningAtomBusObject.IsValid() && MeasureNumChannels > 0 && UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel))
+			{
+				float TruePeakMaxValueDb = ATOM_MIN_VOLUME_DECIBELS;
+				for (const FAtomTruePeakMeterMeasure& ChannelMeasure : TruePeakMeterMeasures)
+				{
+					TruePeakMaxValueDb = FMath::Max(TruePeakMaxValueDb, ChannelMeasure.Level);
+				}
+
+				UE_TRACE_LOG(CriWareAtom, SubmixTruePeakValue, AtomChannel)
+					<< SubmixTruePeakValue.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< SubmixTruePeakValue.SubmixID(GetTypeHash(OwningAtomBusObject->GetPathName()))
+					<< SubmixTruePeakValue.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixTruePeakValue.TruePeakMaxValueDb(TruePeakMaxValueDb);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 			// Broadcast to any bound delegates
 			if (OnAtomRackTruePeakMeterMeasure.IsBound())
@@ -1473,5 +1835,27 @@ namespace Atom
 
 		// De-interleave input buffer back to Atom buffer
 		Deinterleave(InterleavedBuffer, (float**)Data, InNumChannels, NumFrames);
+	}
+
+	void FMixerSubmix::StartSendRackPCMOutputToUnrealSubmix()
+	{
+		check(RackID != INDEX_NONE);
+
+		// setup listener
+		const UCriWareCoreSettings* Settings = GetDefault<UCriWareCoreSettings>();
+		check(Settings);
+		if (Settings->AtomAudioRouting == EAtomAudioRouting::SoundSubmix)
+		{
+			USoundSubmix* OutputSubmix = Cast<USoundSubmix>(Settings->DefaultOutputSubmix.TryLoad());
+			SubmixListener = MakeShared<FAtomRackSubmixListener>(RackID, NumChannels, SampleRate, OutputSubmix);
+			SubmixListener->RegisterSubmixListener();
+		}
+	}
+
+	void FMixerSubmix::StopSendRackPCMOutputToUnrealSubmix()
+	{
+		// remove listener
+		SubmixListener->UnregisterSubmixListener();
+		SubmixListener.Reset();
 	}
 } // namespace

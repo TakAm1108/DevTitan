@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -584,14 +584,12 @@ void FAtomSoundModulationRoutingSettingsCustomization::CustomizeChildren(TShared
 					{
 						return EVisibility::Collapsed;
 					}
-					break;
 					case EAtomModulationRouting::Override:
 					case EAtomModulationRouting::Union:
 					default:
 					{
 						return EVisibility::Visible;
 					}
-					break;
 					}
 				});
 		};

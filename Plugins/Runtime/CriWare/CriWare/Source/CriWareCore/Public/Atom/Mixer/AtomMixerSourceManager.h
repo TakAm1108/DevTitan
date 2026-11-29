@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Containers/MpscQueue.h"
@@ -38,7 +38,7 @@ struct FAtomSourceVoiceEffect;
 
 // For diagnostics, keep track of what phase of updating the Source manager is in currently.
 UENUM()
-enum EAtomSourceManagerRenderThreadPhase : uint8
+enum class EAtomSourceManagerRenderThreadPhase : uint8
 {
 	Begin,
 
@@ -140,7 +140,7 @@ namespace Atom
 		FMixerSourcePlayer MixerSourcePlayer;
 		ISourceListener* SourceListener = nullptr;
 		//TArray<FMixerSourceSubmixSend> SubmixSends;
-		TArray<Atom::FInitAudioBusSend> AudioBusSends[(int32)EBusSendType::Count];
+		TArray<Atom::FInitAudioBusSend> AudioBusSends[(int32)EAtomBusSendStage::Count];
 		uint32 AudioBusID = INDEX_NONE;
 		int32 AudioBusChannels = 0;
 #if ENABLE_ATOM_DEBUG
@@ -165,7 +165,7 @@ namespace Atom
 
 		FQuartzQuantizedRequestData QuantizedRequestData;
 
-		FSharedISourceBufferListenerPtr SourceBufferListener;
+		//FSharedISourceBufferListenerPtr SourceBufferListener;
 
 		//IBufferedAudioOutput
 		//IAudioLinkFactory::FAudioLinkSourcePushedSharedPtr AudioLink;
@@ -389,6 +389,9 @@ namespace Atom
 
 		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar = nullptr;
+
+		double BusIsAlivePingTimeSec = 0.0;
+		static constexpr double BusIsAlivePingWaitTimeSec = 1.0;
 #endif // ATOM_PROFILERTRACE_ENABLED
 
 		static const int32 NUM_BYTES_PER_SAMPLE = 2;
@@ -460,7 +463,7 @@ namespace Atom
 			Audio::FPatchOutputStrongPtr SourceBusPatch;
 
 			// What buses this source is sending its audio to. Used to remove this source from the bus send list.
-			TArray<uint32> AudioBusSends[(int32)EBusSendType::Count];
+			TArray<uint32> AudioBusSends[(int32)EAtomBusSendStage::Count];
 
 			// A DSP object which tracks the amplitude envelope of a source.
 			Audio::FInlineEnvelopeFollower SourceEnvelopeFollower;
@@ -536,8 +539,8 @@ namespace Atom
 
 				VolumeModulationBase = 0.0f;
 				PitchModulationBase = 0.0f;
-				HighpassModulationBase = MIN_FILTER_FREQUENCY;
-				LowpassModulationBase = MAX_FILTER_FREQUENCY;
+				HighpassModulationBase = ATOM_MIN_FILTER_FREQUENCY;
+				LowpassModulationBase = ATOM_MAX_FILTER_FREQUENCY;
 
 				AisacControlModulations.Empty();
 			}

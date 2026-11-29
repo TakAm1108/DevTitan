@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomAudioSpectrogram.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -137,7 +137,10 @@ namespace AtomWidgets
 
 			bUseExternalAudioBus = InExternalAudioBus != nullptr;
 			AudioBus = bUseExternalAudioBus ? TStrongObjectPtr(InExternalAudioBus.Get()) : TStrongObjectPtr(NewObject<UAtomAudioBus>());
-			AudioBus->AudioBusChannels = EAtomAudioBusChannels(InNumChannels - 1);
+			if (!bUseExternalAudioBus)
+			{
+				AudioBus->AudioBusChannels = AtomAudioBusUtils::ConvertIntToEAtomAudioBusChannels(InNumChannels);
+			}
 
 			CreateAtomSpectrumAnalyzer();
 			CreateConstantQAnalyzer();

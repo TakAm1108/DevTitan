@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -99,7 +99,7 @@ namespace Atom
 #if ATOM_PROFILERTRACE_ENABLED
 		void StartEnvelopeFollower(const float InAttackTime, const float InReleaseTime);
 		void StopEnvelopeFollower();
-		void ProcessEnvelopeFollower(const float* InBuffer);
+		void ProcessEnvelopeFollower(const float* InBuffer, int32 NumSamples);
 #endif // ATOM_PROFILERTRACE_ENABLED
 
 		// Array of instance ids. These are sources which are instances of this.

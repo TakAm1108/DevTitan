@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomRuntimeApple.h"
 
 #include "CriWareApi.h"
@@ -110,6 +110,19 @@ void FAtomRuntimeApple::InitializePlatformAtomLibrary()
 
 	// D-bas
 	SetupAtomDBAS();
+
+	// Apple thread settings
+	//criAtom_SetServerThreadPriority_Apple(AppleSettings->AtomServerThreadPriority);
+	//criAtom_SetServerThreadAffinityMask_Apple(AppleSettings->AtomServerThreadAffinityMask);
+	//criAtom_SetOutputThreadPriority_Apple(AppleSettings->AtomOutputThreadPriority);
+	//criAtom_SetOutputThreadAffinityMask_Apple(AppleSettings->AtomOutputThreadAffinityMask);
+
+	//criFs_SetFileAccessThreadPriority_Apple(AppleSettings->FsFileAccessThreadPriority);
+	//criFs_SetFileAccessThreadAffinityMask_Apple(AppleSettings->FsFileAccessThreadAffinityMask);
+	//criFs_SetDataDecompressionThreadPriority_Apple(AppleSettings->FsDataDecompressionThreadPriority);
+	//criFs_SetDataDecompressionThreadAffinityMask_Apple(AppleSettings->FsDataDecompressionThreadAffinityMask);
+	//criFs_SetMemoryFileSystemThreadPriority_Apple(AppleSettings->FsMemoryFileSystemThreadPriority);
+	//criFs_SetMemoryFileSystemThreadAffinityMask_Apple(AppleSettings->FsMemoryFileSystemThreadAffinityMask);
 }
 
 void FAtomRuntimeApple::FinalizePlatformAtomLibrary()

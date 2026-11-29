@@ -1,6 +1,6 @@
-﻿
 
-#include "AtomCustomVersion.h"
+
+#include "Atom/AtomCustomVersion.h"
 #include "Serialization/CustomVersion.h"
 
 const FGuid FAtomCustomVersion::GUID(0x908F3629, 0x21CA49EA, 0x940059CD, 0xAEAFC642);

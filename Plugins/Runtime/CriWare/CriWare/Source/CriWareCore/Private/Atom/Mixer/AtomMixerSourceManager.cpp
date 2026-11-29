@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Mixer/AtomMixerSourceManager.h"
 
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -36,6 +36,45 @@ DEFINE_LOG_CATEGORY(LogCriWareAtomMixerDebug);
 UE_TRACE_CHANNEL_DEFINE(AtomChannel);
 UE_TRACE_CHANNEL_DEFINE(AtomMixerChannel);
 #endif
+
+// Atom Insights Event Log in-built event types
+namespace Atom::Trace::EventLog::ID
+{
+	// Active Sound : Playing Audio
+	const FString SoundStart = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_Playing", "Playing").ToString();
+	const FString SoundStop = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_Stopped", "Stopped").ToString();
+
+	// Virtualization
+	const FString SoundVirtualized = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_Virtualize", "Virtualized").ToString();
+	const FString SoundRealized = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_Realize", "Realized").ToString();
+
+	// Triggers
+	const FString PlayRequestSoundHandle = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayRequestedSoundHandle", "Play Request : Sound Handle").ToString();
+	const FString StopRequestedSoundHandle = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_StopRequestedSoundHandle", "Stop Request : Sound Handle").ToString();
+
+	const FString PlayRequestAtomComponent = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayRequestedAtomComponent", "Play Request : Atom Component").ToString();
+	const FString StopRequestAtomComponent = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_StopRequestedAtomComponent", "Stop Request : Atom Component").ToString();
+
+	const FString PlayRequestOneShot = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayRequestedOneShot", "Play Request : One shot").ToString();
+	const FString PlayRequestSoundAtLocation = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayRequestedSoundAtLocation", "Play Request : Sound at location").ToString();
+	const FString PlayRequestSound2D = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayRequested2DSound", "Play Request : Play Sound 2D").ToString();
+	const FString PlayRequestSlateSound = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayRequestedSlateSound", "Play Request : Slate Sound").ToString();
+
+	const FString StopRequestActiveSound = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_StopRequestedActiveSound", "Stop Request : Active Sound").ToString();
+	const FString StopRequestSoundsUsingResource = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_StopRequestedSoundsUsingResource", "Stop Request : Sounds using resource").ToString();
+	const FString StopRequestConcurrency = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_StopRequestedConcurrency", "Stop Request : Concurrency").ToString();
+
+	const FString PauseSoundRequested = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PauseSoundRequested", "Paused").ToString();
+	const FString ResumeSoundRequested = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_ResumeSoundRequested", "Resumed").ToString();
+
+	const FString StopAllRequested = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_StopAllRequested", "Stop All").ToString();
+	const FString FlushAtomRuntimeRequested = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_FlushAtomRuntimeRequested", "Flush Atom Runtime").ToString();
+
+	const FString PlayFailedNotPlayable = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayFailedNotPlayable", "Play Failed : Not playable").ToString();
+	const FString PlayFailedOutOfRange = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayFailedOutOfRange", "Play Failed : Out of range").ToString();
+	const FString PlayFailedDebugFiltered = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayFailedDebugFiltered", "Play Failed : Debug filtered").ToString();
+	const FString PlayFailedConcurrency = NSLOCTEXT("AtomInsightsEventLog", "EventLogTraceMessage_PlayFailedConcurrency", "Play Failed : Concurrency").ToString();
+}
 
 // Link to "Audio" profiling category
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CRIWARECORE_API, Atom);
@@ -153,14 +192,14 @@ FAutoConsoleVariableRef CVarAtomNumCmdsConsideredFullCVar(
 	TEXT("Num of commands in the queue is considered full"),
 	ECVF_Default);
 
-static float AtomFloatCompareMinScaleCVar = 0.001;
+static float AtomFloatCompareMinScaleCVar = 0.001f;
 FAutoConsoleVariableRef CVarAtomFloatCompareMinScale(
 	TEXT("atom.FloatCompareMinScale"),
 	AtomFloatCompareMinScaleCVar,
 	TEXT("Minimum parameter float compare tolerance"),
 	ECVF_Default);
 
-static float AtomFloatCompareMaxScaleCVar = 0.1;
+static float AtomFloatCompareMaxScaleCVar = 0.1f;
 FAutoConsoleVariableRef CVarAtomFloatCompareMaxScale(
 	TEXT("atom.FloatCompareMaxScale"),
 	AtomFloatCompareMaxScaleCVar,
@@ -231,6 +270,14 @@ UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_FIELD(int32, NumChannels)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(CriWareAtom, AudioBusIsAlivePing)
+UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+UE_TRACE_EVENT_FIELD(uint32, AudioBusID)
+UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_EVENT_FIELD(int32, NumChannels)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(CriWareAtom, AudioBusStop)
 UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 UE_TRACE_EVENT_FIELD(uint32, AudioBusID)
@@ -240,7 +287,7 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(CriWareAtom, AudioBusHasActivity)
 UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 UE_TRACE_EVENT_FIELD(uint32, AudioBusID)
-UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 UE_TRACE_EVENT_FIELD(bool, HasActivity)
 UE_TRACE_EVENT_END()
 
@@ -352,6 +399,20 @@ namespace Atom
 		}
 	}
 
+	void TraceAudioBusIsAlivePingMessage(const uint32 InRuntimeID, const uint32 InObjectID, const FString& InAudioBusName, const int32 InNumChannels)
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+		if (bChannelEnabled)
+		{
+			UE_TRACE_LOG(CriWareAtom, AudioBusIsAlivePing, AtomChannel)
+				<< AudioBusIsAlivePing.RuntimeID(InRuntimeID)
+				<< AudioBusIsAlivePing.AudioBusID(InObjectID)
+				<< AudioBusIsAlivePing.Timestamp(FPlatformTime::Cycles64())
+				<< AudioBusIsAlivePing.Name(InAudioBusName.IsEmpty() ? *FString::Printf(TEXT("%d"), InObjectID) : *InAudioBusName)
+				<< AudioBusIsAlivePing.NumChannels(InNumChannels);
+		}
+	}
+
 	void TraceAudioBusStopMessage(const uint32 InRuntimeID, const uint32 InObjectID)
 	{
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
@@ -415,7 +476,7 @@ namespace Atom
 	{
 		// StartAudioBusEnvelopeFollowerCVar
 		StartAudioBusEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
-			*FString::Printf(TEXT("atom.StartAudioBusEnvelopeFollower_AD%d"), AtomRuntime->GetAtomRuntimeID()),
+			*FString::Printf(TEXT("atom.StartAudioBusEnvelopeFollower_AR%d"), AtomRuntime->GetAtomRuntimeID()),
 			FString(),
 			TEXT("Starts an audio bus envelope follower (args= audio bus id)\n"),
 			ECVF_Default
@@ -428,7 +489,7 @@ namespace Atom
 
 		// StopAudioBusEnvelopeFollowerCVar
 		StopAudioBusEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
-			*FString::Printf(TEXT("atom.StopAudioBusEnvelopeFollower_AD%d"), AtomRuntime->GetAtomRuntimeID()),
+			*FString::Printf(TEXT("atom.StopAudioBusEnvelopeFollower_AR%d"), AtomRuntime->GetAtomRuntimeID()),
 			FString(),
 			TEXT("Stops an audio bus envelope follower (args= audio bus id)\n"),
 			ECVF_Default
@@ -480,7 +541,7 @@ namespace Atom
 
 	void FMixerSourceManager::StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
 	{
-		ensure(IsInAudioThread());
+		ensure(IsInAtomThread());
 
 		constexpr float AttackTime = 10.0f;
 		constexpr float ReleaseTime = 500.0f;
@@ -508,7 +569,7 @@ namespace Atom
 
 	void FMixerSourceManager::StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
 	{
-		ensure(IsInAudioThread());
+		ensure(IsInAtomThread());
 
 		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 		{
@@ -727,7 +788,12 @@ namespace Atom
 		);*/
 
 		bInitialized = true;
-		//bPumpQueue = false;
+		bPumpQueue = false;
+
+#if ATOM_PROFILERTRACE_ENABLED
+		RegisterAudioBusEnvelopeFollowerCVars();
+		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerSourceManager::OnTraceStarted);
+#endif // ATOM_PROFILERTRACE_ENABLED
 	}
 
 	void FMixerSourceManager::Update(bool bTimedOut)
@@ -1330,11 +1396,17 @@ namespace Atom
 			// Setup Atom voice
 			if (InitParams.ExternalVoicePool.IsValid())
 			{
+				CriUint64 ID = 0;
+				const bool bHasID = (FCriWareApi::criAtomExVoicePool_GetIdentifier(InitParams.ExternalVoicePool, &ID) == CRI_TRUE);
+				CriSint32 CurNum = 0, Limit = 0;
+				FCriWareApi::criAtomExVoicePool_GetNumUsedVoices(InitParams.ExternalVoicePool, &CurNum, &Limit);
+			
 				// create a new ref to external voice pool
 				InitParams.SourceVoice->VoicePool = ReplicateExternalCriHandle(InitParams.ExternalVoicePool);
-				InitParams.SourceVoice->PoolID = SourceID;
+				InitParams.SourceVoice->PoolID = bHasID ? (int32)ID : SourceID;
 				InitParams.SourceVoice->CodecType = EMixerSourceVoiceCodecType::External;
 				InitParams.SourceVoice->StreamingType = EMixerSourceVoiceStreamingType::Mixed;
+				InitParams.SourceVoice->MaxInputVoices = (int32)Limit;
 
 				ATOM_MIXER_CHECK(MixerSources[SourceID] == nullptr);
 				MixerSources[SourceID] = InitParams.SourceVoice;
@@ -3042,24 +3114,64 @@ namespace Atom
 	{
 		RenderThreadPhase = EAtomSourceManagerRenderThreadPhase::UpdateBusses;
 
+#if ATOM_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		// Update the bus states post mixing. This flips the current/previous buffer indices.
 		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 		{
+			if (!AudioBus.IsValid())
+			{
+				continue;
+			}
+
 			AudioBus->Update();
 		
 #if ATOM_PROFILERTRACE_ENABLED
-			const FAlignedFloatBuffer& AudioBuffer = AudioBus->GetCurrentBusBuffer();
-			const int32 NumSamples = AudioBus->NumChannels * AudioBus->NumFrames;
+			if (bChannelEnabled)
+			{
+				const FAlignedFloatBuffer& AudioBuffer = AudioBus->GetCurrentBusBuffer();
+				const int32 NumSamples = AudioBus->NumChannels * AudioBus->NumFrames;
 
-			const bool bIsAudioBufferSilent = AudioBuffer.Num() <= 0 || IsAudioBufferSilent(AudioBuffer.GetData(), NumSamples);
+				const bool bIsAudioBufferSilent = AudioBuffer.Num() <= 0 || IsAudioBufferSilent(AudioBuffer.GetData(), NumSamples);
 
-			UE_TRACE_LOG(CriWareAtom, AudioBusHasActivity, AtomChannel)
-				<< AudioBusHasActivity.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-				<< AudioBusHasActivity.AudioBusID(AudioBusKey.ObjectId)
-				<< AudioBusHasActivity.Timestamp(FPlatformTime::Cycles64())
-				<< AudioBusHasActivity.HasActivity(!bIsAudioBufferSilent);
+				UE_TRACE_LOG(CriWareAtom, AudioBusHasActivity, AtomChannel)
+					<< AudioBusHasActivity.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< AudioBusHasActivity.AudioBusID(AudioBusKey.ObjectId)
+					<< AudioBusHasActivity.Timestamp(FPlatformTime::Cycles64())
+					<< AudioBusHasActivity.HasActivity(!bIsAudioBufferSilent);
+
+				if (BusIsAlivePingTimeSec >= BusIsAlivePingWaitTimeSec)
+				{
+					TraceAudioBusIsAlivePingMessage(AtomRuntime->GetAtomRuntimeID(), AudioBusKey.ObjectId, AudioBus->BusName, AudioBus->NumChannels);
+				}
+
+				if (AudioBus->bIsEnvelopeFollowing)
+				{
+					UE_TRACE_LOG(CriWareAtom, AudioBusEnvelopeValues, AtomChannel)
+						<< AudioBusEnvelopeValues.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+						<< AudioBusEnvelopeValues.AudioBusID(AudioBusKey.ObjectId)
+						<< AudioBusEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
+						<< AudioBusEnvelopeValues.EnvelopeValues(AudioBus->EnvelopeValues, AudioBus->GetNumChannels());
+				}
+			}
 #endif // ATOM_PROFILERTRACE_ENABLED
 		}
+
+#if ATOM_PROFILERTRACE_ENABLED
+		if (bChannelEnabled)
+		{
+			if (BusIsAlivePingTimeSec >= BusIsAlivePingWaitTimeSec)
+			{
+				BusIsAlivePingTimeSec = 0.0;
+			}
+			else
+			{
+				BusIsAlivePingTimeSec += AtomRuntime->GetRuntimeDeltaTime();
+			}
+		}
+#endif // ATOM_PROFILERTRACE_ENABLED
 	}
 
 	float FMixerSourceManager::GetFloatCompareTolerance() const

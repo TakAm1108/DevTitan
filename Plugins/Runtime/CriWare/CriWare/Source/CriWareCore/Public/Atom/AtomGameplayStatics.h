@@ -1,6 +1,7 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 
 #include "AtomGameplayStatics.generated.h"
@@ -62,8 +63,8 @@ public:
 	* @param DistanceAttenuationScale - A scalar for the attenuation distance used for computing distance attenuation. 
 	* @param TimeSec - A time value to linearly interpolate from the current distance attenuation scale value to the new value.
 	*/
-	//UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Atom", meta = (WorldContext = "WorldContextObject"))
-	//static void SetSoundClassDistanceScale(const UObject* WorldContextObject, USoundClass* SoundClass, float DistanceAttenuationScale, float TimeSec = 0.0f);
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Atom", meta = (WorldContext = "WorldContextObject"))
+	static void SetSoundClassDistanceScale(const UObject* WorldContextObject, UAtomSoundClass* SoundClass, float DistanceAttenuationScale, float TimeSec = 0.0f);
 
 
 	/**

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 
@@ -21,6 +21,7 @@ public:
 	virtual ~FAtomRuntimeWindows();
 
 	//~ FAtomRuntime interface 
+	virtual void GetAudioDeviceList(TArray<FString>& OutAudioDeviceNames) const override;
 	virtual void InitializePlatformAtomLibrary() override;
 	virtual void FinalizePlatformAtomLibrary() override;
 	virtual FCriAtomExAsrRackId LoadPlatformAtomRack(const FAtomRackInitParams& InitParams) override;
@@ -49,7 +50,7 @@ public:
 public:
 	
 	//~ Platform specific interface 
-	CRIWAREWINDOWS_API TMap<FName, FName>& GetAvailableAudioDevices(bool bRefresh = false) const;
+	CRIWAREWINDOWS_API TMap<FName, FString>& GetAvailableAudioDevices(bool bRefresh = false) const;
 	CRIWAREWINDOWS_API bool AssignAudioDeviceToEndpoint(int HardwareId, const FName& DeviceId);
 
 private:
@@ -62,5 +63,5 @@ private:
 	static int32 GetAtomExSoundRendererNumChannelsForWindows(EAtomSoundRendererType RendererType);
 	static int32 GetAtomExSoundRendererNumPortsForWindows(EAtomSoundRendererType RendererType);
 
-	static CriAtomSoundRendererType EndpointMappings[(uint32)EAtomSoundRendererType::Num];
+	static FName EndpointDeviceMappings[(uint32)EAtomSoundRendererType::Num];
 };

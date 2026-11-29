@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Atom/Atom.h"
@@ -259,9 +259,20 @@ namespace Atom
 		/** Updates all parameters used by sound cue.*/
 		void UpdateCueParameters();
 
-		bool ComputeChannelMap(const int32 NumSourceChannels);
+#if ATOM_PROFILERTRACE_ENABLED
+		void SendSoundPlaybackStartTraceMessage() const;
+		void SendSoundPlaybackStopTraceMessage() const;
+		void UpdateIsAlivePingTraceMessage() const;
+#endif // ATOM_PROFILERTRACE_ENABLED
+
+		/** Computes the mono-channel map. */
 		bool ComputeMonoChannelMap();
+
+		/** Computes the stereo-channel map. */
 		bool ComputeStereoChannelMap();
+
+		/** Compute the channel map based on the number of output and source channels. */
+		bool ComputeChannelMap(const int32 NumSourceChannels);
 
 	protected:
 
@@ -320,6 +331,11 @@ namespace Atom
 
 		// An array of bus sends from previous update. Allows us to clear out bus sends if they are no longer being sent.
 		TArray<FAtomSoundToBusSend> PreviousBusSendSettings;
+#if ATOM_PROFILERTRACE_ENABLED
+		UAtomBus* PreparedDestBus = nullptr;
+		TArray<uint32, TInlineAllocator<32>> TraceBusSendReceiverIDs;
+		TArray<float, TInlineAllocator<32>> TraceBusSendSendLevels;
+#endif
 
 		// An array of cue selector labels from previous update. Allows us to clear out labels if they are no longer set.
 		TArray<FAtomSelectorParam> PreviousCueSelectorParams;

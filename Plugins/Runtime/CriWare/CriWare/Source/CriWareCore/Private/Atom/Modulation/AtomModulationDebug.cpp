@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomModulationDebug.h"
 
 #if !UE_BUILD_SHIPPING
@@ -17,7 +17,7 @@
 #include "Atom/Modulation/AtomModulationLogs.h"
 #include "Atom/Modulation/AtomModulationSystem.h"
 #include "Atom/Modulation/AtomModulationValue.h"
-//#include "Atom/Modulation/AtomModulationPatch.h"
+#include "Atom/Modulation/AtomModulationPatch.h"
 #include "AtomModulationControlBusProxy.h"
 #include "AtomModulationProxy.h"
 

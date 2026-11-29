@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -38,15 +38,8 @@ UAnimNotify_PlayAtomSound::UAnimNotify_PlayAtomSound()
 #endif // WITH_EDITORONLY_DATA
 }
 
-void UAnimNotify_PlayAtomSound::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotify_PlayAtomSound::Notify(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    Notify(MeshComp, Animation);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Don't call super to avoid call back in to blueprints
 	if (Sound && MeshComp)
 	{

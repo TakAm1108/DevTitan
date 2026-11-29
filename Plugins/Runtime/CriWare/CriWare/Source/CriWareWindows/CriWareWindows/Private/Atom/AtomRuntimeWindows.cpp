@@ -1,4 +1,4 @@
-﻿#include "AtomRuntimeWindows.h"
+#include "AtomRuntimeWindows.h"
 
 #include "CriWareApi.h"
 #include "CriWare.h"
@@ -25,7 +25,7 @@ THIRD_PARTY_INCLUDES_END
  * FAtomRuntimeWindows Implementation
  *****************************************************************************/
 
-CriAtomSoundRendererType FAtomRuntimeWindows::EndpointMappings[(uint32)EAtomSoundRendererType::Num];
+FName FAtomRuntimeWindows::EndpointDeviceMappings[(uint32)EAtomSoundRendererType::Num];
 
 FAtomRuntimeWindows::FAtomRuntimeWindows(ICriWarePlatformAtom* InPlatformAtom)
 	: FAtomRuntime(InPlatformAtom)
@@ -34,6 +34,13 @@ FAtomRuntimeWindows::FAtomRuntimeWindows(ICriWarePlatformAtom* InPlatformAtom)
 
 FAtomRuntimeWindows::~FAtomRuntimeWindows()
 {
+}
+
+void FAtomRuntimeWindows::GetAudioDeviceList(TArray<FString>& OutAudioDeviceNames) const
+{
+	OutAudioDeviceNames.Empty();
+	TMap<FName, FString> AvailableDevices = GetAvailableAudioDevices(true);
+	AvailableDevices.GenerateValueArray(OutAudioDeviceNames);
 }
 
 void FAtomRuntimeWindows::InitializePlatformAtomLibrary()
@@ -82,26 +89,21 @@ void FAtomRuntimeWindows::InitializePlatformAtomLibrary()
 		// if (max voices is too much...)
 	};
 
-	// translate settings to local type - todo: store config as int not fname
 	for (int Index = 0; Index < (int)EAtomSoundRendererType::Num; Index++)
 	{
-		FName HardwareName = WindowsSettings->EndpointMappings[Index];
-
-		if (HardwareName == FName(TEXT("Hardware Device 1")))
+		FName DeviceID = WindowsSettings->EndpointMappings[Index];
+		if (Wasapi->WasapiEndpoints.Contains(DeviceID))
 		{
-			EndpointMappings[Index] = CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_HW1;
+			EndpointDeviceMappings[Index] = DeviceID;
 		}
-		else if (HardwareName == FName(TEXT("Hardware Device 2")))
+		else
 		{
-			EndpointMappings[Index] = CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_HW2;
-		}
-		else if (HardwareName == FName(TEXT("Hardware Device 3")))
-		{
-			EndpointMappings[Index] = CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_HW3;
-		}
-		else if (HardwareName == FName(TEXT("Hardware Device 4")))
-		{
-			EndpointMappings[Index] = CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_HW4;
+			// translate device name to device id
+			const FName* DeviceIDPtr = Wasapi->WasapiEndpoints.FindKey(DeviceID.ToString());
+			if (DeviceIDPtr && !(*DeviceIDPtr).IsNone())
+			{
+				EndpointDeviceMappings[Index] = *DeviceIDPtr;
+			}
 		}
 	}
 
@@ -113,11 +115,12 @@ void FAtomRuntimeWindows::InitializePlatformAtomLibrary()
 	FCriWarePlatformAtomConfig<CriAtomExConfig_WASAPI>::SetCommonAtomConfig(AtomExConfig, FileSystemConfig, ManaRuntimeInterface);
 	SetPlatformAtomConfig(AtomExConfig);
 
+	// DEPRECATED
 	// Disable Spatial Audio and use WASAPI instead, by hw - Atom by default uses Spatial Audio (aka Microsoft Spatial Sound).
-	Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW1, !WindowsSettings->WASAPISettings.bEnableHardware1);
-	Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW2, !WindowsSettings->WASAPISettings.bEnableHardware2);
-	Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW3, !WindowsSettings->WASAPISettings.bEnableHardware3);
-	Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW4, !WindowsSettings->WASAPISettings.bEnableHardware4);
+	//Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW1, !WindowsSettings->WASAPISettings.bEnableHardware1);
+	//Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW2, !WindowsSettings->WASAPISettings.bEnableHardware2);
+	//Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW3, !WindowsSettings->WASAPISettings.bEnableHardware3);
+	//Wasapi->SetWasapiSpatialAudio(CRIATOM_SOUND_RENDERER_HW4, !WindowsSettings->WASAPISettings.bEnableHardware4);
 
 	// initialize atom
 	FCriWareApi::criAtomEx_Initialize_WASAPI(&AtomExConfig, nullptr, 0);
@@ -126,8 +129,9 @@ void FAtomRuntimeWindows::InitializePlatformAtomLibrary()
 		return;
 	}
 
+	// DEPRECATED
 	// Wasapi exclusive - (not supported if 2 hardwares uses same device)
-	if ((WindowsSettings->WASAPISettings.bEnableHardware1
+	/*if ((WindowsSettings->WASAPISettings.bEnableHardware1
 		|| WindowsSettings->WASAPISettings.bEnableHardware2
 		|| WindowsSettings->WASAPISettings.bEnableHardware3
 		|| WindowsSettings->WASAPISettings.bEnableHardware4)
@@ -146,10 +150,26 @@ void FAtomRuntimeWindows::InitializePlatformAtomLibrary()
 		ExclusiveFormat.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
 		FCriWareApi::criAtom_SetAudioClientFormat_WASAPI(MixerFormat);
 		FCriWareApi::criAtom_SetAudioClientShareMode_WASAPI(AUDCLNT_SHAREMODE_EXCLUSIVE);
-	}
+	}*/
 
 	// Wasapi device assignations
-	auto SetEndpoint = [&](CriAtomSoundRendererType Type, const FName& DeviceName)
+	auto SetDeviceEndpoint = [&](CriAtomSoundRendererType Type, const FName& DeviceID)
+	{
+		if (!DeviceID.IsNone())
+		{
+			Wasapi->SetWasapiEndpoint(Type, DeviceID);
+		}
+		else
+		{
+			// reset to default
+			Wasapi->UnsetWasapiEndpoint(Type);
+		}
+	};
+
+	// default
+	SetDeviceEndpoint(CRIATOM_SOUND_RENDERER_NATIVE, EndpointDeviceMappings[0]);
+
+	/*auto SetEndpoint = [&](CriAtomSoundRendererType Type, const FString& DeviceName)
 	{
 		const FName* DeviceId = Wasapi->WasapiEndpoints.FindKey(DeviceName);
 		if (DeviceId && !(*DeviceId).IsNone())
@@ -166,7 +186,7 @@ void FAtomRuntimeWindows::InitializePlatformAtomLibrary()
 	SetEndpoint(CRIATOM_SOUND_RENDERER_HW1, WindowsSettings->Hardware1);
 	SetEndpoint(CRIATOM_SOUND_RENDERER_HW2, WindowsSettings->Hardware2);
 	SetEndpoint(CRIATOM_SOUND_RENDERER_HW3, WindowsSettings->Hardware3);
-	SetEndpoint(CRIATOM_SOUND_RENDERER_HW4, WindowsSettings->Hardware4);
+	SetEndpoint(CRIATOM_SOUND_RENDERER_HW4, WindowsSettings->Hardware4);*/
 	
 	// Voice pools
 	if (IsUsingFixedVoicePools())
@@ -191,30 +211,40 @@ FCriAtomExAsrRackId FAtomRuntimeWindows::LoadPlatformAtomRack(const FAtomRackIni
 {
 	CriAtomSoundRendererType OutRendererType = InitParams.RendererType;
 
+	FName DeviceID = EndpointDeviceMappings[(uint32)InitParams.SoundRendererType];
+	bool bSendToVibrationOutput = false;
+
 	if (InitParams.EndpointSettings)
 	{
 		// get settings overrides if present
 		const FAtomWindowsEndpointSettings& EndpointSettings = Atom::DowncastProxyRef<const FAtomWindowsEndpointSettings>(*InitParams.EndpointSettings);
-		if (EndpointSettings.bOverrideHardwareDevice)
+		if (EndpointSettings.bOverrideAudioDevice)
 		{
-			OutRendererType = (CriAtomSoundRendererType)(((int32)EndpointSettings.HardwareDeviceOverrides << 16) | CRIATOM_SOUND_RENDERER_NATIVE);
+			if (Wasapi->WasapiEndpoints.Contains(EndpointSettings.AudioDeviceOverrides))
+			{
+				DeviceID = EndpointSettings.AudioDeviceOverrides;
+			}
+			else
+			{
+				// translate device name to device id
+				const FName* DeviceIDPtr = Wasapi->WasapiEndpoints.FindKey(EndpointSettings.AudioDeviceOverrides.ToString());
+				if (DeviceIDPtr && !(*DeviceIDPtr).IsNone())
+				{
+					DeviceID = *DeviceIDPtr;
+				}
+			}
 		}
 
 		// Set output as haptic device if requested
-		if (EndpointSettings.bSendToVibrationOutput)
-		{
-			wchar_t DeviceID[512] = {};
-			CriBool OutIsDefaultDevice = CRI_FALSE;
-
-			FCriWareApi::criAtom_GetDeviceId_WASAPI(OutRendererType, DeviceID, 512, &OutIsDefaultDevice);
-			FCriWareApi::criAtom_SetHapticDeviceId_WASAPI(DeviceID, CRIATOM_HAPTIC_DEVICE_TYPE_DLS);
-		}
+		bSendToVibrationOutput = EndpointSettings.bSendToVibrationOutput;
 	}
+
+	bool bIsHaptic = InitParams.SoundRendererType == EAtomSoundRendererType::Haptic;
 
 	// setup rack
 	CriAtomExAsrRackConfig asr_rack_config;
 	criAtomExAsrRack_SetDefaultConfig(&asr_rack_config);
-	asr_rack_config.sound_renderer_type = OutRendererType;
+	asr_rack_config.sound_renderer_type = bIsHaptic ? CRIATOM_SOUND_RENDERER_HAPTIC : OutRendererType;
 	asr_rack_config.server_frequency = InitParams.ServerFrequency;
 	asr_rack_config.num_buses = CRIATOMEXASR_MAX_BUSES;
 	asr_rack_config.speaker_mapping = InitParams.SpeakerMapping;
@@ -222,28 +252,86 @@ FCriAtomExAsrRackId FAtomRuntimeWindows::LoadPlatformAtomRack(const FAtomRackIni
 	asr_rack_config.output_sampling_rate = InitParams.SamplingRate;
 	asr_rack_config.output_rack_id = InitParams.OutputRackId;
 
-	return MakeCriId<FCriAtomExAsrRackId>(FCriWareApi::criAtomExAsrRack_Create(&asr_rack_config, nullptr, 0));
+	CriAtomExAsrRackId RackID = FCriWareApi::criAtomExAsrRack_Create(&asr_rack_config, nullptr, 0);
+
+	if (!DeviceID.IsNone())
+	{
+		const FString DeviceIDStr = DeviceID.ToString();
+
+		if (bIsHaptic)
+		{
+			if (bSendToVibrationOutput)
+			{
+				FCriWareApi::criAtomExAsrRack_SetHapticDeviceId_WASAPI(RackID, TCHAR_TO_UTF8(*UAtomRack::MainBusName), TCHAR_TO_WCHAR(*DeviceIDStr), CRIATOM_HAPTIC_DEVICE_TYPE_DLS);
+			}
+			else
+			{
+				FCriWareApi::criAtomExAsrRack_SetHapticDeviceId_WASAPI(RackID, TCHAR_TO_UTF8(*UAtomRack::MainBusName), TCHAR_TO_WCHAR(*DeviceIDStr), CRIATOM_HAPTIC_DEVICE_TYPE_DEFAULT);
+			}
+		}
+		else if (OutRendererType == CRIATOM_SOUND_RENDERER_NATIVE)
+		{
+			FCriWareApi::criAtomExAsrRack_SetDeviceId_WASAPI(RackID, TCHAR_TO_UTF8(*UAtomRack::MainBusName), TCHAR_TO_WCHAR(*DeviceIDStr));
+		}
+	}
+
+	return MakeCriId<FCriAtomExAsrRackId>(RackID);
 }
 
 bool FAtomRuntimeWindows::SetPlatformAtomDSPBusOutput(CriAtomExAsrRackId RackID, const FString& BusName, const FAtomBusOutputParams& OutputParams)
 {
+	if (OutputParams.BusOutputType == CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_NONE)
+	{
+		// sound is sent to another ASR bus, do not set device
+		return true;
+	}
+
+	EAtomSoundRendererType SoundRendererType = FAtomRuntime::GetSoundRendererFromAtomExDspBusOuputType(OutputParams.BusOutputType);
+	FName DeviceID = EndpointDeviceMappings[(uint32)SoundRendererType];
+	bool bSendToVibrationOutput = false;
+
 	if (OutputParams.EndpointSettings)
 	{
 		const FAtomWindowsEndpointSettings& EndpointSettings = Atom::DowncastProxyRef<const FAtomWindowsEndpointSettings>(*OutputParams.EndpointSettings);
-		if (EndpointSettings.bSendToVibrationOutput)
+		if (EndpointSettings.bOverrideAudioDevice)
 		{
-			wchar_t DeviceID[512] = {};
-			CriBool OutIsDefaultDevice = CRI_FALSE;
-
-			// not supported actully 
-			CriAtomSoundRendererType OutRendererType = CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_ANY;
-			if (EndpointSettings.bOverrideHardwareDevice)
+			if (Wasapi->WasapiEndpoints.Contains(EndpointSettings.AudioDeviceOverrides))
 			{
-				OutRendererType = (CriAtomSoundRendererType)(((int32)EndpointSettings.HardwareDeviceOverrides << 16) | CRIATOM_SOUND_RENDERER_NATIVE);
+				DeviceID = EndpointSettings.AudioDeviceOverrides;
 			}
+			else
+			{
+				// translate device name to device id
+				const FName* DeviceIDPtr = Wasapi->WasapiEndpoints.FindKey(EndpointSettings.AudioDeviceOverrides.ToString());
+				if (DeviceIDPtr && !(*DeviceIDPtr).IsNone())
+				{
+					DeviceID = *DeviceIDPtr;
+				}
+			}
+		}
 
-			FCriWareApi::criAtom_GetDeviceId_WASAPI(OutRendererType, DeviceID, 512, &OutIsDefaultDevice);
-			FCriWareApi::criAtom_SetHapticDeviceId_WASAPI(DeviceID, CRIATOM_HAPTIC_DEVICE_TYPE_DLS);
+		// Set output as haptic device if requested
+		bSendToVibrationOutput = EndpointSettings.bSendToVibrationOutput;
+	}
+
+	if (!DeviceID.IsNone())
+	{
+		const FString DeviceIDStr = DeviceID.ToString();
+		bool bIsHaptic = OutputParams.BusOutputType == CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PAD_HAPTIC;
+		if (bIsHaptic)
+		{
+			if (bSendToVibrationOutput)
+			{
+				FCriWareApi::criAtomExAsrRack_SetHapticDeviceId_WASAPI(RackID, TCHAR_TO_UTF8(*BusName), TCHAR_TO_WCHAR(*DeviceIDStr), CRIATOM_HAPTIC_DEVICE_TYPE_DLS);
+			}
+			else
+			{
+				FCriWareApi::criAtomExAsrRack_SetHapticDeviceId_WASAPI(RackID, TCHAR_TO_UTF8(*BusName), TCHAR_TO_WCHAR(*DeviceIDStr), CRIATOM_HAPTIC_DEVICE_TYPE_DEFAULT);
+			}
+		}
+		else
+		{
+			FCriWareApi::criAtomExAsrRack_SetDeviceId_WASAPI(RackID, TCHAR_TO_UTF8(*BusName), TCHAR_TO_WCHAR(*DeviceIDStr));
 		}
 	}
 
@@ -255,7 +343,6 @@ CriAtomSoundRendererType FAtomRuntimeWindows::GetAtomExSoundRendererTypeForWindo
 	switch (RendererType)
 	{
 	case EAtomSoundRendererType::Default:
-		// By default, output to hw1
 		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_NATIVE;
 	case EAtomSoundRendererType::Main:
 	case EAtomSoundRendererType::BGM:
@@ -264,8 +351,7 @@ CriAtomSoundRendererType FAtomRuntimeWindows::GetAtomExSoundRendererTypeForWindo
 	case EAtomSoundRendererType::User:
 	case EAtomSoundRendererType::Haptic:
 	case EAtomSoundRendererType::Aux:
-		// the device to output is decided by settings
-		return EndpointMappings[(size_t)RendererType];
+		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_NATIVE;
 	case EAtomSoundRendererType::Asr:
 		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_ASR;
 	case EAtomSoundRendererType::Muted:
@@ -335,7 +421,7 @@ int32 FAtomRuntimeWindows::GetAtomExSoundRendererNumPortsForWindows(EAtomSoundRe
 	return 1;
 }
 
-TMap<FName, FName>& FAtomRuntimeWindows::GetAvailableAudioDevices(bool bRefresh /* = false */) const
+TMap<FName, FString>& FAtomRuntimeWindows::GetAvailableAudioDevices(bool bRefresh /* = false */) const
 {	
 	if (bRefresh)
 	{

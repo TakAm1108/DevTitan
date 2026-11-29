@@ -1,7 +1,7 @@
 ﻿
 #pragma once
 
-#include "DSP/DSP.h"
+#include "DSP/Dsp.h"
 #include "CriWareDefines.h"
 
 #define CRI_API CRIWAREATOMWIDGETS_API

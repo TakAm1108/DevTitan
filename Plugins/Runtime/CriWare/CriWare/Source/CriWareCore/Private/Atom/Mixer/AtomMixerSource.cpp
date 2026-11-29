@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Mixer/AtomMixerSource.h"
 
 #include "Templates/Function.h"
@@ -9,6 +9,7 @@
 #include "CriWareTrace.h" // move to Mixer/AtomMixerTrace.h
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomActiveSound.h"
+#include "Atom/AtomTraceUtil.h"
 #include "Atom/Mixer/AtomMixer.h"
 #include "Atom/Mixer/AtomMixerTrace.h"
 #include "Atom/Mixer/AtomMixerSourceManager.h"
@@ -43,6 +44,23 @@ FAutoConsoleVariableRef CVarAtomUseListenerOverrideForSpread(
 	TEXT("0: Use actual distance, 1: use listener override"),
 	ECVF_Default);
 
+// normaly in manager
+static int32 AtomDisableFilteringCvar = 0;
+FAutoConsoleVariableRef CVarAtomDisableFiltering(
+	TEXT("atom.DisableFiltering"),
+	AtomDisableFilteringCvar,
+	TEXT("Disables using the per-source lowpass and highpass filter.\n")
+	TEXT("0: Not Disabled, 1: Disabled"),
+	ECVF_Default);
+
+static int32 AtomDisableHPFilteringCvar = 0;
+FAutoConsoleVariableRef CVarAtomDisableHPFiltering(
+	TEXT("atom.DisableHPFiltering"),
+	AtomDisableHPFilteringCvar,
+	TEXT("Disables using the per-source highpass filter.\n")
+	TEXT("0: Not Disabled, 1: Disabled"),
+	ECVF_Default);
+
 // dev debug defines for output log
 //#define ATOM_SOUND_DEV_DEBUG
 //#define ATOM_SOUND_STATUS_DEBUG
@@ -50,7 +68,7 @@ FAutoConsoleVariableRef CVarAtomUseListenerOverrideForSpread(
 
 // normaly in manager
 #if ATOM_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourceVolume)
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundVolume)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -58,14 +76,73 @@ UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourceVolume)
 	UE_TRACE_EVENT_FIELD(float, Volume)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourceDistanceAttenuation)
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundDistanceAttenuation)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, DistanceAttenuation)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourcePitch)
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundToBusSend)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, SenderID)
+	UE_TRACE_EVENT_FIELD(uint32[], ReceiverIDs)
+	UE_TRACE_EVENT_FIELD(float[], SendLevels)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundToAudioBusSend)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, SenderID)
+	UE_TRACE_EVENT_FIELD(uint32[], ReceiverIDs)
+	UE_TRACE_EVENT_FIELD(float[], SendLevels)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundPlaybackStart)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundPlaybackStop)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundPlaybackIsAlivePing)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundSpatialization)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(double, LocationX)
+	UE_TRACE_EVENT_FIELD(double, LocationY)
+	UE_TRACE_EVENT_FIELD(double, LocationZ)
+	UE_TRACE_EVENT_FIELD(double, RotatorPitch)
+	UE_TRACE_EVENT_FIELD(double, RotatorYaw)
+	UE_TRACE_EVENT_FIELD(double, RotatorRoll)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundPitch)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -73,40 +150,25 @@ UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourcePitch)
 	UE_TRACE_EVENT_FIELD(float, Pitch)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourceFilters)
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundSourceFilters)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, LPFFrequency)
 	UE_TRACE_EVENT_FIELD(float, HPFFrequency)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourceEnvelope)
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundSourceEnvelope)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, Envelope)
 UE_TRACE_EVENT_END()
-#endif // ATOM_PROFILERTRACE_ENABLED*/
-
-// trace for MixerSource
-#if ATOM_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourceStart)
-	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(int32, SourceID)
-	UE_TRACE_EVENT_FIELD(uint64, ComponentID)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(CriWareAtom, MixerSourceStop)
-	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-UE_TRACE_EVENT_END()
 #endif // ATOM_PROFILERTRACE_ENABLED
+
+#define ATOM_MIXER_CHECK_AISACS 0
 
 namespace Atom
 {
@@ -471,7 +533,7 @@ namespace Atom
 				}
 			}
 
-			if (AtomRuntime->IsAtomMixerPluginEnabled())
+			if (FAtomRuntime::AreAtomBusEndpointsEnabled())
 			{
 				auto SpatializationBusIndex = AtomRuntime->GetSpatializationBusIndex();
 				if (SpatializationBusIndex < 0)
@@ -597,6 +659,8 @@ namespace Atom
 
 		bIsInitialized = false;
 		bIsPreparingPlayer = false;
+		bIsPreparingForInit = false;
+		bIsLoadingResource = false;
 	}
 
 	bool FAtomPlayer::PrepareForInitialization(FAtomPlaybackInstance* InPlaybackInstance)
@@ -1364,6 +1428,8 @@ namespace Atom
 		PlaybackID = INDEX_NONE;
 		bIsInitialized = false;
 		bIsPreparingPlayer = false;
+		bIsPreparingForInit = false;
+		bIsLoadingResource = false;
 		bIsExternal = false;
 	}
 
@@ -1639,7 +1705,8 @@ namespace Atom
 				}
 				else
 				{
-					// error
+					UE_LOG(LogCriWareAtomMixer, Warning, TEXT("The sound (WaveBank: %s) is in an invalid state."),
+						*InPlaybackInstance->SoundData->GetPathName(InPlaybackInstance->SoundData->GetOutermost()));
 					return false;
 				}
 			}
@@ -1695,7 +1762,8 @@ namespace Atom
 				}
 				else
 				{
-					// error
+					UE_LOG(LogCriWareAtomMixer, Warning, TEXT("The sound (CueSheet: %s) is in an invalid state."),
+						*InPlaybackInstance->SoundData->GetPathName(InPlaybackInstance->SoundData->GetOutermost()));
 					return false;
 				}
 			}
@@ -1748,7 +1816,7 @@ namespace Atom
 			}
 			if (Rack)
 			{
-				// ExPlayer only accept ASR rack (or master rack), no endpoints. 
+				// ExPlayer only accept ASR rack (or master rack), no endpoints.
 				if (Rack->IsA(UAtomRackWithParentBase::StaticClass()))
 				{
 					CriSint32 ExRackID = (CriSint32)AtomRuntime->GetAsrRackId(Rack);
@@ -1758,6 +1826,13 @@ namespace Atom
 					}
 				}
 			}
+
+#if ATOM_PROFILERTRACE_ENABLED
+			{
+				UAtomRackWithParentBase* TraceRack = Rack ? Rack : Cast<UAtomRackWithParentBase>(AtomRuntime->GetMasterRack());
+				PreparedDestBus = TraceRack ? TraceRack->MasterBus : nullptr;
+			}
+#endif
 		}
 		else // Object Based
 		{
@@ -1787,7 +1862,14 @@ namespace Atom
 				FCriWareApi::criAtomExPlayer_SetAsrRackId(MixerPlayer->ExPlayer, ExRackID);
 			}
 
-			if (AtomRuntime->IsAtomMixerPluginEnabled())
+#if ATOM_PROFILERTRACE_ENABLED
+			if (const UAtomRackWithParentBase* SpatializationRackWithMasterBus = Cast<UAtomRackWithParentBase>(SpatializationRack))
+			{
+				PreparedDestBus = SpatializationRackWithMasterBus->MasterBus;
+			}
+#endif
+
+			if (FAtomRuntime::AreAtomBusEndpointsEnabled())
 			{
 				auto SpatializationBusIndex = AtomRuntime->GetSpatializationBusIndex();
 				if (SpatializationBusIndex < 0)
@@ -1798,6 +1880,10 @@ namespace Atom
 						{
 							// add bus send
 							FCriWareApi::criAtomExPlayer_SetBusSendLevel(MixerPlayer->ExPlayer, SpatializationBusIndex, 1.0f);
+
+#if ATOM_PROFILERTRACE_ENABLED
+							PreparedDestBus = AtomRack->Buses[SpatializationBusIndex];
+#endif
 						}
 					}
 				}
@@ -1852,9 +1938,8 @@ namespace Atom
 		SetCueSelectorLabels();
 		SetCueFirstBlockIndex();
 
-		// Setup max pitch value to prepare internal buffer to accept fast pitch change at startup.
-		const CriFloat32 Cents = Atom::GetSemitones(AtomRuntime->GetGlobalPitchRange().GetUpperBoundValue()) * 100;
-		FCriWareApi::criAtomExPlayer_SetMaxPitch(MixerPlayer->ExPlayer, Cents);
+		// Startup Pitch
+		UpdatePitch();
 
 		// Set startup values
 		LPFFrequency = ATOM_MAX_FILTER_FREQUENCY;
@@ -2293,6 +2378,10 @@ namespace Atom
 		Atom::FAtomDebugger::DrawDebugInfo(*this);
 #endif // ENABLE_ATOM_DEBUG
 
+#if ATOM_PROFILERTRACE_ENABLED
+		UpdateIsAlivePingTraceMessage();
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		MixerPlayer->PlayerLock.Unlock();
 	}
 
@@ -2336,12 +2425,12 @@ namespace Atom
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
 		if (bChannelEnabled)
 		{
-			UE_TRACE_LOG(CriWareAtom, MixerSourcePitch, AtomMixerChannel)
-				<< MixerSourcePitch.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-				<< MixerSourcePitch.Timestamp(FPlatformTime::Cycles64())
-				<< MixerSourcePitch.PlayOrder(PlaybackInstance->GetPlayOrder()) // in source
-				<< MixerSourcePitch.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // in source
-				<< MixerSourcePitch.Pitch(Pitch);
+			UE_TRACE_LOG(CriWareAtom, SoundPitch, AtomMixerChannel)
+				<< SoundPitch.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SoundPitch.Timestamp(FPlatformTime::Cycles64())
+				<< SoundPitch.PlayOrder(PlaybackInstance->GetPlayOrder()) // in source
+				<< SoundPitch.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // in source
+				<< SoundPitch.Pitch(Pitch);
 		}
 #endif
 	}
@@ -2393,32 +2482,25 @@ namespace Atom
 				}
 
 				// 5. Apply occlusion attenuation that is not handled by Atom
-				CurrentVolume *= PlaybackInstance->GetOcclusionAttenuation();
+				CurrentVolume *= PlaybackInstance->GetDistanceAndOcclusionAttenuation();
 			}
 		}
 
 #ifdef ATOM_SOUND_DEV_DEBUG
 		UE_LOG(LogCriWareAtomMixerDebug, Error, TEXT("volume %f"), CurrentVolume);
 #endif
-
 		FCriWareApi::criAtomExPlayer_SetVolume(MixerPlayer->ExPlayer, CurrentVolume);
 
 #if ATOM_PROFILERTRACE_ENABLED
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
 		if (bChannelEnabled)
 		{
-			UE_TRACE_LOG(CriWareAtom, MixerSourceVolume, AtomMixerChannel)
-				<< MixerSourceVolume.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-				<< MixerSourceVolume.Timestamp(FPlatformTime::Cycles64())
-				<< MixerSourceVolume.PlayOrder(PlaybackInstance->GetPlayOrder())
-				<< MixerSourceVolume.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // InSource
-				<< MixerSourceVolume.Volume(CurrentVolume); // need to get the base volume too !
-
-			UE_TRACE_LOG(CriWareAtom, MixerSourceDistanceAttenuation, AtomMixerChannel)
-				<< MixerSourceDistanceAttenuation.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-				<< MixerSourceDistanceAttenuation.Timestamp(FPlatformTime::Cycles64())
-				<< MixerSourceDistanceAttenuation.PlayOrder(PlaybackInstance->GetPlayOrder())
-				<< MixerSourceDistanceAttenuation.DistanceAttenuation(0.0f); // how get this ?
+			UE_TRACE_LOG(CriWareAtom, SoundVolume, AtomMixerChannel)
+				<< SoundVolume.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SoundVolume.Timestamp(FPlatformTime::Cycles64())
+				<< SoundVolume.PlayOrder(PlaybackInstance->GetPlayOrder())
+				<< SoundVolume.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // InSource
+				<< SoundVolume.Volume(CurrentVolume * PlaybackInstance->GetAtomDistanceAttenuation());
 		}
 #endif
 
@@ -2437,11 +2519,6 @@ namespace Atom
 		}
 	}
 
-	// debug
-#if UE_BUILD_DEBUG
-	extern "C" CriBool CRIAPI criAtomExPlayback_DebugGetDistanceFactor(CriAtomExPlaybackId id, CriFloat32 * distance_factor);
-#endif
-
 	void FAtomExPlayback::UpdateSpatialization()
 	{
 		check(PlaybackInstance);
@@ -2451,25 +2528,64 @@ namespace Atom
 		FAtomActiveSound* ActiveSound = PlaybackInstance->ActiveSound;
 		check(ActiveSound);
 
+		float AtomDistanceAttenuation = 1.0f;
+
 		if (bIs3D)
 		{
-			// debug test - try to get the applyied volume attenuation
+			// get the applyied volume attenuation
 			if (bIsPlaying && bAttenuationReady)
 			{
-				CriFloat32 OutDistanceFactor = 0.0f;
-#if UE_BUILD_DEBUG
-				criAtomExPlayback_DebugGetDistanceFactor(PlaybackID, &OutDistanceFactor);
-#endif
-				PlaybackInstance->SetDistanceAttenuation(1.0f - OutDistanceFactor);
+				if (ActiveSound->AttenuationSettings.CanUseAtomAttenuation() && ActiveSound->AttenuationSettings.bAttenuate)
+				{
+					CriFloat32 OutDistanceFactor = 0.0f;
+					FCriWareApi::criAtomExPlayback_Get3dPosNormalizedDistance(PlaybackID, &OutDistanceFactor);
+					AtomDistanceAttenuation = 1.0f - OutDistanceFactor;
 #ifdef ATOM_SOUND_DEV_DEBUG
-				UE_LOG(LogCriWareAtomMixerDebug, Display, TEXT("GetDistanceFactor for [%d]: factor %f"), PlaybackID, OutDistanceFactor);
+					UE_LOG(LogCriWareAtomMixerDebug, Display, TEXT("GetDistanceFactor for [%d]: factor %f"), PlaybackID, OutDistanceFactor);
 #endif
+				}
 			}
 			else
 			{
 				bAttenuationReady = true;
 			}
+
+#if ATOM_PROFILERTRACE_ENABLED
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+			if (bChannelEnabled)
+			{
+				const FTransform& Transform = ActiveSound->Transform;
+				const FVector& Location = Transform.GetLocation();
+				const FRotator Rotator = Transform.GetRotation().Rotator();
+				UE_TRACE_LOG(CriWareAtom, SoundSpatialization, AtomMixerChannel)
+					<< SoundSpatialization.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< SoundSpatialization.Timestamp(FPlatformTime::Cycles64())
+					<< SoundSpatialization.PlayOrder(PlaybackInstance->GetPlayOrder())
+					<< SoundSpatialization.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // InSource
+					<< SoundSpatialization.LocationX(Location.X)
+					<< SoundSpatialization.LocationY(Location.Y)
+					<< SoundSpatialization.LocationZ(Location.Z)
+					<< SoundSpatialization.RotatorPitch(Rotator.Pitch)
+					<< SoundSpatialization.RotatorYaw(Rotator.Yaw)
+					<< SoundSpatialization.RotatorRoll(Rotator.Roll);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
 		}
+
+		PlaybackInstance->SetAtomDistanceAttenuation(AtomDistanceAttenuation);
+
+#if ATOM_PROFILERTRACE_ENABLED
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+		if (bChannelEnabled)
+		{
+		UE_TRACE_LOG(CriWareAtom, SoundDistanceAttenuation, AtomMixerChannel)
+			<< SoundDistanceAttenuation.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+			<< SoundDistanceAttenuation.Timestamp(FPlatformTime::Cycles64())
+			<< SoundDistanceAttenuation.PlayOrder(PlaybackInstance->GetPlayOrder())
+			<< SoundDistanceAttenuation.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // InSource
+			<< SoundDistanceAttenuation.DistanceAttenuation(PlaybackInstance->GetDistanceAttenuation() * PlaybackInstance->GetAtomDistanceAttenuation());
+		}
+#endif // ATOM_PROFILERTRACE_ENABLED
 	}
 
 	void FAtomExPlayback::UpdateEffects()
@@ -2500,6 +2616,19 @@ namespace Atom
 			LPFFrequency = FMath::Min(ModLowpassEnd, LPFFrequency);
 		}
 
+		const bool bBypassLPF = AtomDisableFilteringCvar || (LPFFrequency >= (ATOM_MAX_FILTER_FREQUENCY - KINDA_SMALL_NUMBER));
+		const bool bBypassHPF = AtomDisableFilteringCvar || AtomDisableHPFilteringCvar || (HPFFrequency <= (ATOM_MIN_FILTER_FREQUENCY + KINDA_SMALL_NUMBER));
+
+		if (bBypassLPF)
+		{
+			LPFFrequency = ATOM_MAX_FILTER_FREQUENCY;
+		}
+
+		if (bBypassHPF)
+		{
+			HPFFrequency = ATOM_MIN_FILTER_FREQUENCY;
+		}
+
 		// apply to atom 
 		// TODO: better biquad/bandpass filter control to apply only one 
 		if (LastLPFFrequency != LPFFrequency || LastHPFFrequency != HPFFrequency)
@@ -2519,18 +2648,19 @@ namespace Atom
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
 		if (bChannelEnabled)
 		{
-			UE_TRACE_LOG(CriWareAtom, MixerSourceFilters, AtomMixerChannel)
-				<< MixerSourceFilters.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-				<< MixerSourceFilters.Timestamp(FPlatformTime::Cycles64())
-				<< MixerSourceFilters.PlayOrder(PlaybackInstance->GetPlayOrder()) // in source
-				<< MixerSourceFilters.HPFFrequency(HPFFrequency)
-				<< MixerSourceFilters.LPFFrequency(LPFFrequency);
-			UE_TRACE_LOG(CriWareAtom, MixerSourceEnvelope, AtomMixerChannel)
-				<< MixerSourceEnvelope.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-				<< MixerSourceEnvelope.Timestamp(FPlatformTime::Cycles64())
-				<< MixerSourceEnvelope.PlayOrder(PlaybackInstance->GetPlayOrder()) // in source
-				<< MixerSourceEnvelope.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // InSource
-				<< MixerSourceEnvelope.Envelope(GetEnvelopeValue());
+			UE_TRACE_LOG(CriWareAtom, SoundSourceFilters, AtomMixerChannel)
+				<< SoundSourceFilters.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SoundSourceFilters.Timestamp(FPlatformTime::Cycles64())
+				<< SoundSourceFilters.PlayOrder(PlaybackInstance->GetPlayOrder()) // in source
+				<< SoundSourceFilters.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // InSource
+				<< SoundSourceFilters.HPFFrequency(HPFFrequency)
+				<< SoundSourceFilters.LPFFrequency(LPFFrequency);
+			UE_TRACE_LOG(CriWareAtom, SoundSourceEnvelope, AtomMixerChannel)
+				<< SoundSourceEnvelope.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SoundSourceEnvelope.Timestamp(FPlatformTime::Cycles64())
+				<< SoundSourceEnvelope.PlayOrder(PlaybackInstance->GetPlayOrder()) // in source
+				<< SoundSourceEnvelope.ActiveSoundPlayOrder(ActiveSound->GetPlayOrder()) // InSource
+				<< SoundSourceEnvelope.Envelope(GetEnvelopeValue());
 		}
 #endif // ATOM_PROFILERTRACE_ENABLED
 
@@ -2544,6 +2674,25 @@ namespace Atom
 
 		// function to by pass attenuation
 		//FCriWareApi::criAtomExPlayer_SetDrySendLevel();
+
+#if ATOM_MIXER_CHECK_AISACS
+		auto IsAsiacAvailable = [this, Sound](const FAtomAisacControl& Control)
+		{
+			if (!PlaybackInstance->AdditionalAisacPatchNames.Contains(Control.Name))
+			{
+				// look inside available aisac for a cue.
+				auto Cue = Cast<UAtomSoundCue>(Sound);
+				if (!Cue || !Cue->CueInfo.AisacControls.ContainsByPredicate([Control](const FAtomAisacControl& Ctrl) { return Ctrl == Control; }))
+				{
+					UE_LOG(LogCriWareAtomMixer, Warning, TEXT("Invalid AISAC '%s' specified for sound %s."), *Control.Name.ToString(), *Sound->GetFName().ToString());
+					return false;
+				}
+			}
+			return true;
+		};
+#else
+		auto IsAsiacAvailable = [](){};
+#endif
 
 		// bus sends from attenuation settings
 		if (PlaybackInstance->BusSendSettings.Num() > 0)
@@ -2605,6 +2754,11 @@ namespace Atom
 					FCriWareApi::criAtomExPlayer_SetBusSendLevel(MixerPlayer->ExPlayer, SendSettings.Bus->GetBusIndex(), BusSendLevel);
 					//FCriWareApi::criAtomExPlayer_SetBusSendLevelByName(MixerPlayer->ExPlayer, TCHAR_TO_UTF8(*BusName), BusSendLevel);
 					//FCriWareApi::criAtomExPlayer_SetBusSendLevelOffsetByName(ExPlayer, TCHAR_TO_UTF8(*BusName), 0.0f);
+
+#if ATOM_PROFILERTRACE_ENABLED
+					TraceBusSendReceiverIDs.Add(GetTypeHash(SendSettings.Bus->GetPathName()));
+					TraceBusSendSendLevels.Add(BusSendLevel);
+#endif
 				}
 			}
 
@@ -2618,10 +2772,15 @@ namespace Atom
 
 		if (MixerSourceVoice)
 		{
-
 			// AISACs modulations
-			MixerSourceVoice->IterateOverAisacModulations([this, Sound, ActiveSound](FAtomAisacControl& Control, FModulationDestination& Modulation, float ModulationBase)
+			MixerSourceVoice->IterateOverAisacModulations([this, Sound, ActiveSound, IsAsiacAvailable](FAtomAisacControl& Control, FModulationDestination& Modulation, float ModulationBase)
 			{
+#if ATOM_MIXER_CHECK_AISACS
+				if (!IsAsiacAvailable(Control))
+				{
+					return true;
+				}
+#endif 
 				auto FindPredicate = [&](const FAtomAisacParameter& ControlParam) { return Control == ControlParam.Control; };
 
 				float AisacValue = 1.0f;
@@ -2642,9 +2801,20 @@ namespace Atom
 				//VolumeStart *= bHasProcessed ? ModVolumeStart : ModVolumeEnd;
 				AisacValue *= ModValueEnd;
 
-				const CriAtomExAisacControlId ID = Control.ID;
 				CriFloat32 Value = AisacValue;
-				FCriWareApi::criAtomExPlayer_SetAisacControlById(MixerPlayer->ExPlayer, ID, Value);
+				if (Control.ID >= 0)
+				{
+					const CriAtomExAisacControlId ID = Control.ID;
+					FCriWareApi::criAtomExPlayer_SetAisacControlById(MixerPlayer->ExPlayer, ID, Value);
+				}
+				else if (!Control.Name.IsNone())
+				{
+					FCriWareApi::criAtomExPlayer_SetAisacControlByName(MixerPlayer->ExPlayer, TCHAR_TO_UTF8(*Control.Name.ToString()), Value);
+				}
+				else
+				{
+					UE_LOG(LogCriWareAtomMixer, Warning, TEXT("Invalid AISAC 'none' specified for sound %s."), *Sound->GetFName().ToString());
+				}
 
 				return true;
 			});
@@ -2655,6 +2825,12 @@ namespace Atom
 				//if (!SourceInfo.AisacControlModulations.Contains(ControlMod.Control))
 				if (MixerSourceVoice->IterateOverAisacModulations([Ctrl = ControlMod.Control](FAtomAisacControl& Control, FModulationDestination&, float) { return Ctrl != Control; }))
 				{
+#if ATOM_MIXER_CHECK_AISACS
+					if (!IsAsiacAvailable(ControlMod.Control))
+					{
+						continue;
+					}
+#endif
 					CriFloat32 Value = ControlMod.Value;
 					if (ControlMod.Control.ID >= 0)
 					{
@@ -2664,6 +2840,10 @@ namespace Atom
 					else if (!ControlMod.Control.Name.IsNone())
 					{
 						FCriWareApi::criAtomExPlayer_SetAisacControlByName(MixerPlayer->ExPlayer, TCHAR_TO_UTF8(*ControlMod.Control.Name.ToString()), Value);
+					}
+					else
+					{
+						UE_LOG(LogCriWareAtomMixer, Warning, TEXT("Invalid AISAC 'none' specified for sound %s."), *Sound->GetFName().ToString());
 					}
 				}
 			}
@@ -2738,7 +2918,7 @@ namespace Atom
 				}
 			}
 		}
-		
+
 		if (PlaybackInstance->bEnableSoundBusSends)
 		{
 			PreviousBusSendSettings = PlaybackInstance->SoundBusSends;
@@ -2808,6 +2988,11 @@ namespace Atom
 					FCriWareApi::criAtomExPlayer_SetBusSendLevel(MixerPlayer->ExPlayer, SendInfo.Bus->GetBusIndex(), SendLevel);
 					//FCriWareApi::criAtomExPlayer_SetBusSendLevelByName(MixerPlayer->ExPlayer, TCHAR_TO_UTF8(*BusName.ToString()), SendLevel);
 					//FCriWareApi::criAtomExPlayer_SetBusSendLevelOffsetByName(MixerPlayer->ExPlayer, TCHAR_TO_UTF8(*BusName.ToString()), SendLevel);
+
+#if ATOM_PROFILERTRACE_ENABLED
+					TraceBusSendReceiverIDs.Add(GetTypeHash(SendInfo.Bus->GetPathName()));
+					TraceBusSendSendLevels.Add(SendLevel);
+#endif
 				}
 			}
 		}
@@ -2815,6 +3000,33 @@ namespace Atom
 		{
 			PreviousBusSendSettings.Reset();
 		}
+
+#if ATOM_PROFILERTRACE_ENABLED
+		// No explicit bus sends were traced above (manual list empty/disabled) - this sound only ever
+		// routes to the destination bus resolved once in PrepareSoundInternal() (spatialization mode is
+		// fixed for the lifetime of a playing sound). If attenuation-driven BusSendSettings are set, that
+		// block traces the real destination(s) itself, so don't also claim it here.
+		if (TraceBusSendReceiverIDs.IsEmpty() && PlaybackInstance->BusSendSettings.Num() == 0 && PreparedDestBus)
+		{
+			TraceBusSendReceiverIDs.Add(GetTypeHash(PreparedDestBus->GetPathName()));
+			TraceBusSendSendLevels.Add(1.0f);
+		}
+#endif
+
+#if ATOM_PROFILERTRACE_ENABLED
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel))
+		{
+			UE_TRACE_LOG(CriWareAtom, SoundToBusSend, AtomMixerChannel)
+				<< SoundToBusSend.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SoundToBusSend.Timestamp(FPlatformTime::Cycles64())
+				<< SoundToBusSend.SenderID(PlaybackInstance->GetPlayOrder())
+				<< SoundToBusSend.ReceiverIDs(TraceBusSendReceiverIDs.GetData(), TraceBusSendReceiverIDs.Num())
+				<< SoundToBusSend.SendLevels(TraceBusSendSendLevels.GetData(), TraceBusSendSendLevels.Num());
+		}
+
+		TraceBusSendReceiverIDs.Reset();
+		TraceBusSendSendLevels.Reset();
+#endif
 	}
 
 	void FAtomExPlayback::UpdateSourceBusSends()
@@ -2851,6 +3063,20 @@ namespace Atom
 
 					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.SoundSourceBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
 					bSendingAudioToSourceBuses = true;
+
+#if ATOM_PROFILERTRACE_ENABLED
+					if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel))
+					{
+						const uint32 ReceiverID = NewSend.Value.SoundSourceBus->GetUniqueID();
+						const float SendLevelValue = NewSend.Value.SendLevel;
+						UE_TRACE_LOG(CriWareAtom, SoundToAudioBusSend, AtomMixerChannel)
+							<< SoundToAudioBusSend.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+							<< SoundToAudioBusSend.Timestamp(FPlatformTime::Cycles64())
+							<< SoundToAudioBusSend.SenderID(PlaybackInstance->GetPlayOrder())
+							<< SoundToAudioBusSend.ReceiverIDs(&ReceiverID, 1)
+							<< SoundToAudioBusSend.SendLevels(&SendLevelValue, 1);
+					}
+#endif
 				}
 
 				if (NewSend.Value.AudioBus)
@@ -2863,6 +3089,20 @@ namespace Atom
 
 					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.AudioBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
 					bSendingAudioToSourceBuses = true;
+
+#if ATOM_PROFILERTRACE_ENABLED
+					if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel))
+					{
+						const uint32 ReceiverID = NewSend.Value.AudioBus->GetUniqueID();
+						const float SendLevelValue = NewSend.Value.SendLevel;
+						UE_TRACE_LOG(CriWareAtom, SoundToAudioBusSend, AtomMixerChannel)
+							<< SoundToAudioBusSend.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+							<< SoundToAudioBusSend.Timestamp(FPlatformTime::Cycles64())
+							<< SoundToAudioBusSend.SenderID(PlaybackInstance->GetPlayOrder())
+							<< SoundToAudioBusSend.ReceiverIDs(&ReceiverID, 1)
+							<< SoundToAudioBusSend.SendLevels(&SendLevelValue, 1);
+					}
+#endif
 				}
 			}
 
@@ -2917,6 +3157,26 @@ namespace Atom
 			}
 
 		}
+
+#if ATOM_PROFILERTRACE_ENABLED
+		if (DynamicSourceBusSendInfos.Num() > 0 && UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel))
+		{
+			TArray<uint32, TInlineAllocator<32>> TraceReceiverIDs;
+			TArray<float, TInlineAllocator<32>> TraceSendLevels;
+			for (const FDynamicSourceBusSendInfo& BusSendInfo : DynamicSourceBusSendInfos)
+			{
+				TraceReceiverIDs.Add(BusSendInfo.BusID);
+				TraceSendLevels.Add(BusSendInfo.SendLevel);
+			}
+
+			UE_TRACE_LOG(CriWareAtom, SoundToAudioBusSend, AtomMixerChannel)
+				<< SoundToAudioBusSend.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SoundToAudioBusSend.Timestamp(FPlatformTime::Cycles64())
+				<< SoundToAudioBusSend.SenderID(PlaybackInstance->GetPlayOrder())
+				<< SoundToAudioBusSend.ReceiverIDs(TraceReceiverIDs.GetData(), TraceReceiverIDs.Num())
+				<< SoundToAudioBusSend.SendLevels(TraceSendLevels.GetData(), TraceSendLevels.Num());
+		}
+#endif
 	}
 
 	void FAtomExPlayback::UpdateChannelMap()
@@ -3166,6 +3426,77 @@ namespace Atom
 		}
 	}
 
+#if ATOM_PROFILERTRACE_ENABLED
+	void FAtomExPlayback::SendSoundPlaybackStartTraceMessage() const
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+		if (bChannelEnabled && PlaybackInstance && PlaybackInstance->SoundData && PlaybackInstance->ActiveSound)
+		{
+			const TObjectPtr<UObject> SoundObjectPtr = FSoftObjectPath(PlaybackInstance->SoundData->GetPathName()).ResolveObject();
+			if (SoundObjectPtr)
+			{
+				const FString SoundWaveBaseAssetName = Atom::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass());
+				const FString OwnerActorLabel = Atom::Trace::Util::GetOwnerActorLabel(*PlaybackInstance->ActiveSound);
+				const FString OwnerAtomComponentName = Atom::Trace::Util::GetAtomComponentName(*PlaybackInstance->ActiveSound);
+
+				UE_TRACE_LOG(CriWareAtom, SoundPlaybackStart, AtomMixerChannel)
+					<< SoundPlaybackStart.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+					<< SoundPlaybackStart.Timestamp(FPlatformTime::Cycles64())
+					<< SoundPlaybackStart.PlayOrder(PlaybackInstance->GetPlayOrder())
+					<< SoundPlaybackStart.ActiveSoundPlayOrder(PlaybackInstance->ActiveSound->GetPlayOrder())
+					<< SoundPlaybackStart.AssetPath(*SoundObjectPtr->GetPathName())
+					<< SoundPlaybackStart.SoundClassName(*SoundWaveBaseAssetName)
+					<< SoundPlaybackStart.ActorLabel(*OwnerActorLabel)
+					<< SoundPlaybackStart.AudioComponentName(*OwnerAtomComponentName);
+			}
+		}
+	}
+
+	void FAtomExPlayback::SendSoundPlaybackStopTraceMessage() const
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+		if (bChannelEnabled && PlaybackInstance && PlaybackInstance->ActiveSound)
+		{
+			UE_TRACE_LOG(CriWareAtom, SoundPlaybackStop, AtomMixerChannel)
+				<< SoundPlaybackStop.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+				<< SoundPlaybackStop.Timestamp(FPlatformTime::Cycles64())
+				<< SoundPlaybackStop.PlayOrder(PlaybackInstance->GetPlayOrder())
+				<< SoundPlaybackStop.ActiveSoundPlayOrder(PlaybackInstance->ActiveSound->GetPlayOrder());
+		}
+	}
+
+	void FAtomExPlayback::UpdateIsAlivePingTraceMessage() const
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+
+		if (bChannelEnabled && bIsPlaying && PlaybackInstance && PlaybackInstance->SoundData && PlaybackInstance->ActiveSound)
+		{
+			// Occasionally send a ping to Atom Insights to confirm the sound is still playing.
+			// This is to ensure long duration sounds (such as ambiences) will still appear in snapshot files if their start action was before the snapshot start
+			if (FMath::Floor(PlaybackInstance->ActiveSound->PlaybackTimeUnscaled + AtomRuntime->GetRuntimeDeltaTime()) - FMath::Floor(PlaybackInstance->ActiveSound->PlaybackTimeUnscaled) > 0.0f)
+			{
+				const TObjectPtr<UObject> SoundObjectPtr = FSoftObjectPath(PlaybackInstance->SoundData->GetPathName()).ResolveObject();
+				if (SoundObjectPtr)
+				{
+					const FString SoundWaveBaseAssetName = Atom::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass());
+					const FString OwnerActorLabel = Atom::Trace::Util::GetOwnerActorLabel(*PlaybackInstance->ActiveSound);
+					const FString OwnerAtomComponentName = Atom::Trace::Util::GetAtomComponentName(*PlaybackInstance->ActiveSound);
+
+					UE_TRACE_LOG(CriWareAtom, SoundPlaybackIsAlivePing, AtomMixerChannel)
+						<< SoundPlaybackIsAlivePing.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+						<< SoundPlaybackIsAlivePing.Timestamp(FPlatformTime::Cycles64())
+						<< SoundPlaybackIsAlivePing.PlayOrder(PlaybackInstance->GetPlayOrder())
+						<< SoundPlaybackIsAlivePing.ActiveSoundPlayOrder(PlaybackInstance->ActiveSound->GetPlayOrder())
+						<< SoundPlaybackIsAlivePing.AssetPath(*SoundObjectPtr->GetPathName())
+						<< SoundPlaybackIsAlivePing.SoundClassName(*SoundWaveBaseAssetName)
+						<< SoundPlaybackIsAlivePing.ActorLabel(*OwnerActorLabel)
+						<< SoundPlaybackIsAlivePing.AudioComponentName(*OwnerAtomComponentName);
+				}
+			}
+		}
+	}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 	void FAtomExPlayback::Play()
 	{
 #ifdef ATOM_SOUND_STATUS_DEBUG
@@ -3204,34 +3535,15 @@ namespace Atom
 				MixerSourceVoice->Play();
 				//FCriWareApi::criAtomExPlayback_Resume(PlaybackID, CriAtomExResumeMode::CRIATOMEX_RESUME_ALL_PLAYBACK);
 			}
-
-#if ATOM_PROFILERTRACE_ENABLED
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
-			if (bChannelEnabled && PlaybackInstance)
-			{
-				if (const FAtomActiveSound* ActiveSound = PlaybackInstance->ActiveSound)
-				{
-					int32 TraceSourceID = INDEX_NONE;
-					if (MixerSourceVoice)
-					{
-						TraceSourceID = MixerSourceVoice->GetSourceID();
-					}
-
-					UE_TRACE_LOG(CriWareAtom, MixerSourceStart, AtomMixerChannel)
-						<< MixerSourceStart.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-						<< MixerSourceStart.Timestamp(FPlatformTime::Cycles64())
-						<< MixerSourceStart.PlayOrder(PlaybackInstance->GetPlayOrder())
-						<< MixerSourceStart.SourceID(TraceSourceID)
-						<< MixerSourceStart.ComponentID(ActiveSound->GetAtomComponentID())
-						<< MixerSourceStart.Name(*PlaybackInstance->SoundData->GetPathName());
-				}
-			}
-#endif // Atom_PROFILERTRACE_ENABLED
 		}
 		else
 		{
 			UE_LOG(LogCriWareAtomMixer, Error, TEXT("AtomExPlayback is not ready."));
 		}
+
+#if ATOM_PROFILERTRACE_ENABLED
+		SendSoundPlaybackStartTraceMessage();
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 		bIsPaused = false;
 		bIsPlaying = true;
@@ -3324,6 +3636,10 @@ namespace Atom
 	{
 		LLM_SCOPE_CRIWARE(ELLMTagCriWare::AtomMixer);
 
+#if ATOM_PROFILERTRACE_ENABLED
+		SendSoundPlaybackStopTraceMessage();
+#endif
+
 		// Immediately stop the sound source
 
 		InitializationState = EAtomExPlaybackInitializationState::NotInitialized;
@@ -3332,28 +3648,11 @@ namespace Atom
 
 		if (MixerPlayer->ExPlayer.IsValid())
 		{
-			if (bIsPlaying && !bIsExternal)
+			if (MixerSourceVoice && bIsPlaying && !bIsExternal)
 			{
 #ifdef ATOM_SOUND_DEV_DEBUG
 				UE_LOG(LogCriWareAtomMixerDebug, Log, TEXT("call stop without release <%p> <%p> [%d]"), MixerPlayer->ExPlayer.Get(), MixerPlayer->ExSource.Get(), PlaybackID);
 #endif
-#if ATOM_PROFILERTRACE_ENABLED
-				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
-				if (bChannelEnabled)
-				{
-					int32 TraceSourceID = INDEX_NONE;
-					if (MixerSourceVoice)
-					{
-						TraceSourceID = MixerSourceVoice->GetSourceID();
-					}
-
-					UE_TRACE_LOG(CriWareAtom, MixerSourceStop, AtomMixerChannel)
-						<< MixerSourceStop.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-						<< MixerSourceStop.Timestamp(FPlatformTime::Cycles64())
-						<< MixerSourceStop.PlayOrder(PlaybackInstance->GetPlayOrder());
-				}
-#endif // ATOM_PROFILERTRACE_ENABLED
-
 				MixerSourceVoice->Stop();
 				//FCriWareApi::criAtomExPlayback_StopWithoutReleaseTime(PlaybackID);
 			}

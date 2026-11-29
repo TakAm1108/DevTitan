@@ -2,11 +2,14 @@
 
 
 #include "ConductorSubsystem.h"
+#include "CriWareApi.h"
 
 void UConductorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	UE_LOG(LogTemp, Warning, TEXT("Conductor: Initialize"));
+	const bool bApiReady = (FCriWareApi::criAtomExPlayback_GetNumPlayedSamples != nullptr);
+	UE_LOG(LogTemp, Warning, TEXT("Conductor: GetNumPlayedSamples available = %d"), bApiReady ? 1 : 0);
 }
 
 void UConductorSubsystem::Deinitialize()

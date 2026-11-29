@@ -1,8 +1,9 @@
-﻿
+
 #include "Atom/AtomConcurrency.h"
 
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomActiveSound.h"
+#include "Atom/AtomTraceUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AtomConcurrency)
 
@@ -361,7 +362,6 @@ void FAtomConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 					}
 					return A.VolumeConcurrency < B.VolumeConcurrency;
 				}
-				break;
 
 				case EAtomMaxConcurrentResolutionRule::StopLowestPriority:
 				case EAtomMaxConcurrentResolutionRule::StopLowestPriorityThenPreventNew:
@@ -391,7 +391,6 @@ void FAtomConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 						? A.GetPlayOrder() > B.GetPlayOrder()
 						: A.GetPlayOrder() < B.GetPlayOrder();
 				}
-				break;
 
 				default:
 				case EAtomMaxConcurrentResolutionRule::PreventNew:
@@ -403,7 +402,6 @@ void FAtomConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 						"Possible Missing EAtomMaxConcurrentResolutionRule switch case coverage");
 					return true;
 				}
-				break;
 			}
 		}
 	};
@@ -698,21 +696,18 @@ FAtomActiveSound* FAtomConcurrencyManager::GetEvictableSound(const FAtomActiveSo
 		{
 			return nullptr;
 		}
-		break;
 
 		case EAtomMaxConcurrentResolutionRule::StopOldest:
 		{
 			return GetEvictableSoundStopOldest(NewActiveSound, ConcurrencyGroup, bIsRetriggering);
 
 		}
-		break;
 
 		case EAtomMaxConcurrentResolutionRule::StopFarthestThenPreventNew:
 		case EAtomMaxConcurrentResolutionRule::StopFarthestThenOldest:
 		{
 			return GetEvictableSoundStopFarthest(NewActiveSound, ConcurrencyGroup, bIsRetriggering);
 		}
-		break;
 
 		// Eviction not supported by following rules due to requiring the sound to be initialized in order to calculate.
 		// Therefore, it is culled later and not evicted.
@@ -721,12 +716,10 @@ FAtomActiveSound* FAtomConcurrencyManager::GetEvictableSound(const FAtomActiveSo
 		{
 			return GetEvictableSoundStopLowestPriority(NewActiveSound, ConcurrencyGroup, bIsRetriggering);
 		}
-		break;
 		case EAtomMaxConcurrentResolutionRule::StopQuietest:
 		{
 			return GetEvictableSoundStopQuietest(NewActiveSound, ConcurrencyGroup, bIsRetriggering);
 		}
-		break;
 
 		default:
 		{
@@ -1290,6 +1283,10 @@ void FAtomConcurrencyManager::StopDueToVoiceStealing(FAtomActiveSound& ActiveSou
 		}
 		else
 		{
+#if ATOM_PROFILERTRACE_ENABLED
+			Atom::Trace::EventLog::SendActiveSoundEvent(ActiveSound, Atom::Trace::EventLog::ID::StopRequestConcurrency);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 			Runtime->AddSoundToStop(&ActiveSound);
 		}
 

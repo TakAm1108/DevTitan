@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI Atom
  * Module   : Library User's Header for Android
- * File     : cri_atom_android.h
+ * File     : cri_le_atom_android.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_atom_android.h
+ *	\file		cri_le_atom_android.h
  */
 
 /* 多重定義防止					*/
@@ -33,7 +33,7 @@
  *      定数マクロ
  *      Macro Constants
  ***************************************************************************/
- /*JP
+/*JP
  * \brief AAudio設定用の無効値
  * \ingroup ATOMLIB_Android
  * AAudio関連の設定を行う際に使用する無効値<br>
@@ -782,12 +782,12 @@ void CRIAPI criAtomLatencyEstimator_Initialize_ANDROID();
  * 推測処理を終えたスレッドは、自動的に破棄されます。
  * <br>
  * また、本関数は完了復帰です。多重呼び出しを許容します。
- * 本関数を呼び出すと、::criAtomLatencyEstimator_Initialize 関数の呼び出しカウンタが
- * デクリメントされます。本関数と::criAtomLatencyEstimator_Initialize 関数の呼び出し回数が
+ * 本関数を呼び出すと、::criAtomLatencyEstimator_Initialize_ANDROID 関数の呼び出しカウンタが
+ * デクリメントされます。本関数と::criAtomLatencyEstimator_Initialize_ANDROID 関数の呼び出し回数が
  * 同数になるよう注意してください。
  * \attention
  * ::criAtom_Initialize_ANDROID 関数実行前に本関数を実行しないでください。<br>
- * \sa criAtomLatencyEstimator_Initialize
+ * \sa criAtomLatencyEstimator_Initialize_ANDROID
  */
 void CRIAPI criAtomLatencyEstimator_Finalize_ANDROID();
 
@@ -799,15 +799,15 @@ void CRIAPI criAtomLatencyEstimator_Finalize_ANDROID();
  * 遅延推測器の現在の情報を取得します。<br>
  * 取得できる情報は「遅延推測器の状態」「推測遅延時間(ミリ秒)」の２つです。<br>
  * <br>
- * ::criAtomLatencyEstimator_Initialize 関数を呼び出した後、本関数を呼ぶことで
+ * ::criAtomLatencyEstimator_Initialize_ANDROID 関数を呼び出した後、本関数を呼ぶことで
  * 現在の遅延推測器の情報(状態、推測遅延時間)を取得することができます。
  * 状態が ::CRIATOM_LATENCYESTIMATOR_STATUS_DONE である時、推測遅延時間は0でない数値になります。
  * それ以外の状態では、推測遅延時間は0を返します。
  * <br>
  * \attention
- * ::criAtomLatencyEstimator_Initialize 関数実行前に本関数を実行しないでください。<br>
- * ::criAtomLatencyEstimator_Finalize 関数実行後に本関数を実行しないでください。<br>
- * \sa criAtomLatencyEstimator_Initialize criAtomLatencyEstimator_Finalize
+ * ::criAtomLatencyEstimator_Initialize_ANDROID 関数実行前に本関数を実行しないでください。<br>
+ * ::criAtomLatencyEstimator_Finalize_ANDROID 関数実行後に本関数を実行しないでください。<br>
+ * \sa criAtomLatencyEstimator_Initialize_ANDROID, criAtomLatencyEstimator_Finalize_ANDROID
  */
 CriAtomLatencyEstimatorInfo CRIAPI criAtomLatencyEstimator_GetCurrentInfo_ANDROID();
 
@@ -819,7 +819,7 @@ CriAtomLatencyEstimatorInfo CRIAPI criAtomLatencyEstimator_GetCurrentInfo_ANDROI
  * \retval	CRI_TRUE	初期化済み
  * \par 説明:
  * 遅延推測器が既に初期化されているかどうかをチェックします。<br>
- * \sa criAtomLatencyEstimator_Initialize criAtomLatencyEstimator_Finalize
+ * \sa criAtomLatencyEstimator_Initialize_ANDROID, criAtomLatencyEstimator_Finalize_ANDROID
  */
 CriBool CRIAPI criAtomLatencyEstimator_IsInitialized_ANDROID();
 

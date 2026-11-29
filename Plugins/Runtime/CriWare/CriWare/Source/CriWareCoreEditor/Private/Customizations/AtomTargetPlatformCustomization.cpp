@@ -1,4 +1,4 @@
-﻿
+
 #include "Customizations/AtomTargetPlatformCustomization.h"
 
 #include "EditorDirectories.h"
@@ -241,11 +241,9 @@ FText FAtomPluginWidgetManager::OnGetPluginText(EAtomPlugin AtomPluginType)
 	{
 	case EAtomPlugin::SourceDataOverride:
 		return *SelectedSourceDataOverride;
-		break;
 
 	default:
 		return FText::FromString(FString(TEXT("ERROR")));
-		break;
 	}
 }
 

@@ -1,4 +1,8 @@
-﻿#include "AtomRuntimeUnrealAudio.h"
+#include "AtomRuntimeUnrealAudio.h"
+
+#include "Misc/CoreDelegates.h"
+#include "AudioMixerDevice.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 #include "CriWareApi.h"
 #include "CriWare.h"
@@ -6,6 +10,19 @@
 #include "CriWareCoreSettings.h"
 #include "Atom/AtomRack.h"
 
+#if WITH_EDITOR
+#include "Atom/Components/AtomToAudioComponent.h"
+#include "Engine/World.h"
+#endif
+
+static FSimpleMulticastDelegate& GetOnPostEngineInit()
+{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+	return FCoreDelegates::GetOnPostEngineInit();
+#else
+	return FCoreDelegates::OnPostEngineInit;
+#endif
+}
 
 /*
  * FAtomRuntimeUnrealAudio Implementation
@@ -84,10 +101,38 @@ void FAtomRuntimeUnrealAudio::InitializePlatformAtomLibrary()
 	
 	// D-bas
 	SetupAtomDBAS();
+
+	// sound routing
+	if (!GEngine->IsInitialized())
+	{
+		OnPostEngineInitHandle = GetOnPostEngineInit().AddRaw(this, &FAtomRuntimeUnrealAudio::StartAudioRouting, Settings->AtomAudioRouting);
+	}
+	else
+	{
+		StartAudioRouting(Settings->AtomAudioRouting);
+	}
+
+#if WITH_EDITOR
+	BeginPIEHandle = FEditorDelegates::BeginPIE.AddLambda([this](const bool bIsSimulating) { StopAudioRouting(); });
+	EndPIEHandle = FEditorDelegates::EndPIE.AddLambda([this, AudioRouting = Settings->AtomAudioRouting](const bool bIsSimulating) { StartAudioRouting(AudioRouting); });
+#endif
 }
 
 void FAtomRuntimeUnrealAudio::FinalizePlatformAtomLibrary()
 {
+	// stop sound routing
+	StopAudioRouting();
+
+	if (OnPostEngineInitHandle.IsValid())
+	{
+		GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+	}
+
+#if WITH_EDITOR
+	FEditorDelegates::BeginPIE.Remove(BeginPIEHandle);
+	FEditorDelegates::BeginPIE.Remove(EndPIEHandle);
+#endif
+
 	// finalize atom
 	FCriWareApi::criAtomEx_FinalizeForUserPcmOutput();
 }
@@ -164,4 +209,71 @@ int32 FAtomRuntimeUnrealAudio::GetAtomExSoundRendererNumChannelsForUnrealAudio(E
 int32 FAtomRuntimeUnrealAudio::GetAtomExSoundRendererNumPortsForUnrealAudio(EAtomSoundRendererType RendererType)
 {
 	return 1;
+}
+
+
+void FAtomRuntimeUnrealAudio::StartAudioRouting(EAtomAudioRouting Routing)
+{
+	CurrentAudioRouting = Routing;
+
+#if WITH_EDITOR
+	if (Routing == EAtomAudioRouting::AudioComponent)
+	{
+		World = TStrongObjectPtr(NewObject<UWorld>(GetTransientPackage(), TEXT("AdxSoundAudioWorld")));
+		if (World)
+		{
+			if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())
+			{
+				if (FAudioDeviceHandle AudioDevice = GEngine->GetActiveAudioDevice(); AudioDevice.IsValid())
+				{
+					DeviceManager->SetAudioDevice(*World, AudioDevice.GetDeviceID());
+				}
+
+				World->WorldType = EWorldType::EditorPreview;
+
+				FWorldContext& WorldContext = GEngine->CreateNewWorldContext(World->WorldType);
+				WorldContext.SetCurrentWorld(World.Get());
+
+				World->InitializeNewWorld(UWorld::InitializationValues()
+					.AllowAudioPlayback(true)
+					.InitializeScenes(false)
+					.CreatePhysicsScene(false)
+					.RequiresHitProxies(false)
+					.CreateNavigation(false)
+					.CreateAISystem(false)
+					.ShouldSimulatePhysics(false)
+					.SetTransactional(false)
+				);
+
+				EditorAtomToAudioComponent = TStrongObjectPtr(NewObject<UAtomToAudioComponent>(GetTransientPackage(), TEXT("AdxSoundAudioComponent")));
+			
+				EditorAtomToAudioComponent->bIsUISound = true;
+
+				EditorAtomToAudioComponent->RegisterComponentWithWorld(World.Get());
+				EditorAtomToAudioComponent->Start();
+			}
+		}
+	}
+#endif
+}
+
+void FAtomRuntimeUnrealAudio::StopAudioRouting()
+{
+	CurrentAudioRouting = EAtomAudioRouting::Disable;
+
+#if WITH_EDITOR
+	if (EditorAtomToAudioComponent.IsValid())
+	{
+		EditorAtomToAudioComponent->Stop();
+		EditorAtomToAudioComponent->UnregisterComponent();
+		EditorAtomToAudioComponent.Reset();
+	}
+
+	if (World.IsValid())
+	{
+		GEngine->DestroyWorldContext(World.Get());
+		World->DestroyWorld(true);
+		World.Reset();
+	}
+#endif
 }

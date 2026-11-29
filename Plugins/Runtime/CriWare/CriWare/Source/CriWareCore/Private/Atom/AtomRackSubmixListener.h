@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -30,6 +30,7 @@ public:
 	virtual ~FAtomRackSubmixListener();
 
 	void RegisterSubmixListener();
+	void UnregisterSubmixListener();
 
 	// ISubmixBufferListener
 	virtual void OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 NumSamples, int32 NumChannels, const int32 SampleRate, double AudioClock) override;
@@ -46,8 +47,6 @@ public:
 	};
 
 private:
-
-	void UnregisterSubmixListener();
 
 	class FAtomRackSubmixBuffer
 	{
@@ -84,4 +83,5 @@ private:
 	int32 RackNumChannels;
 	int32 RackSampleRate;
 	USoundSubmix* Submix;
+	bool bIsRegistered;
 };

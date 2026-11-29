@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Profiling/AtomMonitor.h"
 
 #include "Async/Async.h"
@@ -133,6 +133,14 @@ FAtomMonitor::~FAtomMonitor()
 	Stop();
 }
 
+void FAtomMonitor::SetEnableProfiler(bool bEnable)
+{
+	// Due to a change in API that change the way to laod acb and acf files,
+	// and extra memeory allocation is requested for atom monitor to inititlize, even if previewer is never used.
+	bEnableProfiler = bEnable;
+	FCriWareApi::criAtomExMonitor_SetExtraWorkAllocationMode(bEnableProfiler ? CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_ENABLE : CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_DISABLE);
+}
+
 bool FAtomMonitor::Start(const uint16 InListenPort)
 {
 	if (FAtomRuntimeManager* RuntimeManager = FAtomRuntimeManager::Get())
@@ -208,7 +216,7 @@ void FAtomMonitor::Stop()
 
 		FCriWareApi::criAtomExMonitor_Finalize();
 
-		UE_LOG(LogCriWareAtom, Display, TEXT("Stopped Atom Monitor service."), *ConnectionInfo.HostAddr.ToString(), ConnectionInfo.HostTCPPort);
+		UE_LOG(LogCriWareAtom, Display, TEXT("Stopped Atom Monitor service on host address %s on port %d."), *ConnectionInfo.HostAddr.ToString(), ConnectionInfo.HostTCPPort);
 
 		ExecuteOnGameThread([InAddr = ConnectionInfo.HostAddr, InPort = ConnectionInfo.HostTCPPort]
 		{

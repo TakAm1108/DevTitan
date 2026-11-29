@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomAudioAnalyzerRack.h"
 
 #include "Framework/Docking/LayoutService.h"
@@ -10,6 +10,7 @@
 #include "AudioWidgetsStyle.h"
 
 #include "AtomAudioAnalyzerRackUnitRegistry.h"
+#include "AtomLoudnessMeter.h"
 #include "AtomLevelMeter.h"
 #include "AtomAudioOscilloscope.h"
 #include "AtomAudioSpectrumAnalyzer.h"
@@ -45,7 +46,7 @@ namespace AtomWidgets
 		{
 			// Append rack unit type names to the tab manager layout name.
 			// When a new rack unit type becomes available a new default layout will be generated including the new rack unit.
-			FStringBuilderBase StringBuilder;
+			TStringBuilder<256> StringBuilder;
 			StringBuilder.Append(TabManagerLayoutName.ToString());
 
 			TArray<FName> RackUnitTypeNames;
@@ -181,10 +182,12 @@ namespace AtomWidgets
 				.HAlign(EHorizontalAlignment::HAlign_Left)
 				.VAlign(EVerticalAlignment::VAlign_Center)
 				[
-					SNew(STextBlock)
-					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
-					.Text_Lambda([this]() { return TitleText; })
-					.ToolTipText_Lambda([this]() { return TitleTooltipText; })
+					CustomTitleWidget.IsValid()
+						? CustomTitleWidget.ToSharedRef()
+						: StaticCastSharedRef<SWidget>(SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+							.Text_Lambda([this]() { return TitleText; })
+							.ToolTipText_Lambda([this]() { return TitleTooltipText; }))
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(EHorizontalAlignment::HAlign_Right)
@@ -331,8 +334,9 @@ namespace AtomWidgets
 		// Add entries for all registered rack units:
 		for (const FAudioAnalyzerRackUnitTypeInfo* RackUnitType : RackUnitTypes)
 		{
-			// Set three known rack units visible by default:
+			// Set four known rack units visible by default:
 			const bool bOpenTab =
+				RackUnitType->TypeName == FAtomLoudnessMeter::RackUnitTypeInfo.TypeName ||
 				RackUnitType->TypeName == FAtomLevelMeter::RackUnitTypeInfo.TypeName ||
 				RackUnitType->TypeName == FAudioOscilloscope::RackUnitTypeInfo.TypeName ||
 				RackUnitType->TypeName == FAudioSpectrumAnalyzer::RackUnitTypeInfo.TypeName;

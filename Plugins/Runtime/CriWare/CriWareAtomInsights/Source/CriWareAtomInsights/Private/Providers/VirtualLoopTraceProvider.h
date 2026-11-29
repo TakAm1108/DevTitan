@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "AtomInsightsTraceProviderBase.h"
@@ -14,6 +14,7 @@ namespace Atom::Insights
 		FVirtualLoopTraceProvider()
 			: TRuntimeDataMapTraceProvider<uint32, TSharedPtr<FVirtualLoopDashboardEntry>>(GetName_Static())
 		{
+
 		}
 
 		virtual ~FVirtualLoopTraceProvider() = default;
@@ -21,16 +22,9 @@ namespace Atom::Insights
 
 		static FName GetName_Static();
 
-#if !WITH_EDITOR
-		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) override;
-#endif // !WITH_EDITOR
-
 	private:
-#if !WITH_EDITOR
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
-
-		TUniquePtr<FVirtualLoopSessionCachedMessages> SessionCachedMessages;
-#endif // !WITH_EDITOR
+		void CollectParamsForTimestamp(const double InTimeMarker);
 
 		virtual bool ProcessMessages() override;
 

@@ -1,4 +1,4 @@
-﻿
+
 
 #include "Features/IModularFeatures.h"
 
@@ -12,6 +12,7 @@
 #include "AtomAudioAnalyzerRackUnitRegistry.h"
 #include "AtomLevelMeter.h"
 #include "AtomLoudnessMeter.h"
+#include "AtomSpatialVisualizer.h"
 #include "AtomAudioOscilloscope.h"
 #include "AtomAudioSpectrogram.h"
 #include "AtomAudioSpectrumAnalyzer.h"
@@ -43,12 +44,14 @@ public:
 		IModularFeatures::Get().RegisterModularFeature(Atom::FTruePeakFactory::GetModularFeatureName(), &TruePeakFactory);
 	
 		// Register standard analyzer rack units:
-		RegisterAudioAnalyzerRackUnitType(&FAtomLevelMeter::RackUnitTypeInfo);
 		RegisterAudioAnalyzerRackUnitType(&FAtomLoudnessMeter::RackUnitTypeInfo);
+		RegisterAudioAnalyzerRackUnitType(&FAtomLevelMeter::RackUnitTypeInfo);
 		RegisterAudioAnalyzerRackUnitType(&FAudioOscilloscope::RackUnitTypeInfo);
 		RegisterAudioAnalyzerRackUnitType(&FAudioVectorscope::RackUnitTypeInfo);
 		RegisterAudioAnalyzerRackUnitType(&FAudioSpectrogram::RackUnitTypeInfo);
 		RegisterAudioAnalyzerRackUnitType(&FAudioSpectrumAnalyzer::RackUnitTypeInfo);
+		RegisterAudioAnalyzerRackUnitType(&FAtomSpatialVisualizer::RackUnitTypeInfo);
+
 	}
 
 	virtual void ShutdownModule() override

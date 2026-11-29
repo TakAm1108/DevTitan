@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
 *
 * CRI Middleware SDK
 *
@@ -26,6 +26,7 @@
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomConfig.h"
 #include "Atom/AtomRack.h"
+#include "Atom/AtomBus.h"
 #include "Atom/AtomCustomVersion.h"
 #include "Atom/Modulation/AtomModulationParameter.h"
 
@@ -94,7 +95,6 @@ UCriWareCoreSettings::UCriWareCoreSettings(const FObjectInitializer& ObjectIniti
 	bUseInGamePreview = false;
 	MonitorCommunicationBufferSize = 2 * 1024 * 1024; // 2MB
 	MaxPitch = 2400.0f;
-	DistanceFactor = 0.01f; // meter
 	MaxSoundSources = 64;
 	NumReservedSoundSources = 8;
 	bEnableLoggingAtom = false;
@@ -102,7 +102,7 @@ UCriWareCoreSettings::UCriWareCoreSettings(const FObjectInitializer& ObjectIniti
 	// Atom - Sound Renderer
 	bEnableBinauralSpatialization = false;
 	bUseAudioLink = false;
-	bUseUnrealSoundRenderer = false;
+	AtomAudioRouting = EAtomAudioRouting::Disable;
 	// Atom - Sound Renderer - Mixer
 	bAllowCenterChannel3DPanning = false;
 
@@ -126,7 +126,7 @@ UCriWareCoreSettings::UCriWareCoreSettings(const FObjectInitializer& ObjectIniti
 #endif
 
 #if WITH_EDITOR
-	if (FModuleManager::Get().IsModuleLoaded("CriWareAtomMixer"))
+	if (!bUseLegacyAtomRackMixer)
 	{
 		if (UClass* Class = GetClass())
 		{
@@ -155,23 +155,27 @@ FText UCriWareCoreSettings::GetSectionDescription() const
 #endif
 
 //~ UObject interface
-void UCriWareCoreSettings::Serialize(FArchive& Ar)
+void UCriWareCoreSettings::PostInitProperties()
 {
-	Super::Serialize(Ar);
+	Super::PostInitProperties();
 
-	Ar.UsingCustomVersion(FAtomCustomVersion::GUID);
+#if WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
-	if (GetLinkerCustomVersion(FAtomCustomVersion::GUID) < FAtomCustomVersion::LatestVersion)
+	bool bNeedUpdate = false;
+
+	if (SettingsVersion < FAtomCustomVersion::BeforeCustomVersionWasAdded)
 	{
-		// Disable dynamic FileSystem if updated from previous versions.
-		bUseAutomaticFileSystemManagement = false;
+		if (StandardVoicesSettings_DEPRECATED.NumStandardMemoryVoices > 0 || StandardVoicesSettings_DEPRECATED.NumStandardStreamingVoices > 0)
+		{
+			// Disable dynamic FileSystem if updated from previous versions.
+			bUseAutomaticFileSystemManagement = false;
 
-		// Use deprecated standard voice settings values to setup voices settings.
-		VoicesSettings.NumVoices = StandardVoicesSettings_DEPRECATED.NumStandardMemoryVoices + StandardVoicesSettings_DEPRECATED.NumStandardStreamingVoices;
-		VoicesSettings.NumChannels = FMath::Max(StandardVoicesSettings_DEPRECATED.StandardStreamingVoiceNumChannels, StandardVoicesSettings_DEPRECATED.StandardMemoryVoiceNumChannels);
-		VoicesSettings.SamplingRate = FMath::Max(StandardVoicesSettings_DEPRECATED.StandardStreamingVoiceSamplingRate, StandardVoicesSettings_DEPRECATED.StandardMemoryVoiceSamplingRate);
-	
+			// Use deprecated standard voice settings values to setup voices settings.
+			VoicesSettings.NumVoices = StandardVoicesSettings_DEPRECATED.NumStandardMemoryVoices + StandardVoicesSettings_DEPRECATED.NumStandardStreamingVoices;
+			VoicesSettings.NumChannels = FMath::Max(StandardVoicesSettings_DEPRECATED.StandardStreamingVoiceNumChannels, StandardVoicesSettings_DEPRECATED.StandardMemoryVoiceNumChannels);
+			VoicesSettings.SamplingRate = FMath::Max(StandardVoicesSettings_DEPRECATED.StandardStreamingVoiceSamplingRate, StandardVoicesSettings_DEPRECATED.StandardMemoryVoiceSamplingRate);
+		}
+
 		// Setup the HCA-MX mixer if it was used previously.
 		if (HcaMxVoicesSettings_DEPRECATED.NumHcaMxMemoryVoices > 0 || HcaMxVoicesSettings_DEPRECATED.NumHcaMxStreamingVoices > 0)
 		{
@@ -180,22 +184,48 @@ void UCriWareCoreSettings::Serialize(FArchive& Ar)
 			HcaMxSettings.MaxSamplingRate = HcaMxVoicesSettings_DEPRECATED.HcaMxVoiceSamplingRate;
 			HcaMxSettings.OutputSamplingRate = HcaMxVoicesSettings_DEPRECATED.HcaMxVoiceSamplingRate;
 		}
+
+		if (MaxSoundPlaybackHandles_DEPRECATED > 0)
+		{
+			MaxSoundSources = MaxSoundPlaybackHandles_DEPRECATED;
+			NumReservedSoundSources = 0;
+
+			MaxSoundPlaybackHandles_DEPRECATED = 0;
+		}
+
+		bNeedUpdate = true;
 	}
-#endif
-}
 
-void UCriWareCoreSettings::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	if (MaxSoundPlaybackHandles_DEPRECATED > 0)
+	if (bUseUnrealSoundRenderer_DEPRECATED)
 	{
-		MaxSoundSources = MaxSoundPlaybackHandles_DEPRECATED;
-		NumReservedSoundSources = 0;
+		AtomAudioRouting = EAtomAudioRouting::SoundSubmix;
 
-		MaxSoundPlaybackHandles_DEPRECATED = 0;
+		bUseUnrealSoundRenderer_DEPRECATED = false;
+		bNeedUpdate = true;
+	}
+
+	if (SettingsVersion < FAtomCustomVersion::AddAtomAttenuationShapes)
+	{
+		// SpatializationRack now points to a Bus instead of a Rack.
+		if (UAtomRackWithParentBase* Rack = Cast<UAtomRackWithParentBase>(SpatializationRack.TryLoad()))
+		{
+			SpatializationRack = FSoftObjectPath(Rack->MasterBus);
+		}
+
+		bNeedUpdate = true;
+	}
+
+	if (SettingsVersion < FAtomCustomVersion::LatestVersion)
+	{
+		SettingsVersion = FAtomCustomVersion::LatestVersion;
+		bNeedUpdate = true;
+	}
+
+	if (bNeedUpdate)
+	{
 		TryUpdateDefaultConfigFile();
 	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -324,7 +354,8 @@ void UCriWareCoreSettings::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	// constants if changed that need to restart Atom runtime to apply
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet
-		&& (PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseAutomaticFileSystemManagement)
+		&& (PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseInGamePreview)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseAutomaticFileSystemManagement)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, NumBinders)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, MaxBindings)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, NumLoaders)
@@ -336,6 +367,7 @@ void UCriWareCoreSettings::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bEnableBinauralSpatialization)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, DefaultOutputSubmix)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseAutomaticVoiceManagement)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseLegacyAtomRackMixer)
 		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, VoicesSettings)))
 	{
 		// reactivate the active Atom runtime
@@ -351,6 +383,7 @@ void UCriWareCoreSettings::PostEditChangeChainProperty(FPropertyChangedChainEven
 {
 	if (PropertyChangedEvent.Property)
 	{
+		bool bPromptRestartRequired = false;
 		FName PropertyName = PropertyChangedEvent.Property->GetFName();
 
 		LoadDefaultObjects();
@@ -360,6 +393,17 @@ void UCriWareCoreSettings::PostEditChangeChainProperty(FPropertyChangedChainEven
 			UE_LOG(LogCriWareAtom, Display, TEXT("Reloading Parameters from CriWare Atom Settings..."));
 			RegisterModulationParameters();
 		}
+
+		if (bPromptRestartRequired)
+		{
+			FNotificationInfo Info(LOCTEXT("AtomSettings_ChangeRequiresEditorRestart", "Change to Atom Settings requires editor restart in order for changes to take effect."));
+			Info.bFireAndForget = true;
+			Info.ExpireDuration = 2.0f;
+			Info.bUseThrobber = true;
+			FSlateNotificationManager::Get().AddNotification(Info);
+		}
+
+		//AtomSettingsChanged.Broadcast();
 	}
 
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
@@ -520,7 +564,7 @@ void UCriWareCoreSettings::LoadDefaultObjects()
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("No default ManaSoundClassObject specified (or failed to load)."));
+		UE_LOG(LogCriWareAtom, Display, TEXT("No default ManaSoundClassObject specified (or failed to load)."));
 	}
 
 	if (DefaultSoundConcurrency)

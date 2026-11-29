@@ -1,8 +1,9 @@
-﻿
+
 #pragma once
 
 #include "Containers/Map.h"
 #include "Engine/World.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Framework/Docking/TabManager.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -10,8 +11,11 @@
 
 #include "Atom/Atom.h"
 
+#include "AtomInsightsToolbarWidgets.h"
 #include "Views/DashboardViewFactory.h"
 #include "IAtomInsightsDashboardFactory.h"
+
+class FUICommandList;
 
 namespace Atom::Insights
 {
@@ -22,8 +26,8 @@ namespace Atom::Insights
 
 	public:
 
-		FEditorDashboardFactory() = default;
-		virtual ~FEditorDashboardFactory() = default;
+		FEditorDashboardFactory();
+		virtual ~FEditorDashboardFactory();
 
 		TSharedRef<SDockTab> MakeDockTabWidget(const FSpawnTabArgs& Args);
 
@@ -32,7 +36,7 @@ namespace Atom::Insights
 		virtual FAtomRuntimeId GetRuntimeID() const override;
 
 		DECLARE_MULTICAST_DELEGATE(FOnActiveAtomRuntimeChanged);
-		inline static FOnActiveAtomRuntimeChanged OnActiveAtomRuntimeChanged;
+		FOnActiveAtomRuntimeChanged OnActiveAtomRuntimeChanged;
 
 	private:
 
@@ -42,17 +46,32 @@ namespace Atom::Insights
 		void OnRuntimeCreated(FAtomRuntimeId InRuntimeID);
 		void OnRuntimeDestroyed(FAtomRuntimeId InRuntimeID);
 		
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
+		void CreateTraceBookmark();
+
 		void OnPIEStarted(bool bSimulating);
-		void OnPostPIEStarted(bool bSimulating);
 		void OnPIEStopped(bool bSimulating);
+
+		void OnOnlyTraceAtomChannelsPropertyChanged(const bool bInOnlyTraceAtomChannels);
+		bool ShouldOnlyTraceAtomChannels() const;
 
 		void RefreshRuntimeSelector();
 		void ResetDelegates();
 
+		void BindCommands();
+
 		TSharedRef<SWidget> MakeMenuBarWidget();
 		TSharedRef<SWidget> MakeMainToolbarWidget();
 
-		void StartTraceAnalysis(const TObjectPtr<const UWorld> InWorld, const FAtomRuntimeId InRuntimeID);
+		TSharedRef<SWidget> MakeTraceModeButton(const ETraceMode InTraceButtonMode);
+
+		TSharedRef<SWidget> MakeEnableTracesOverlay();
+		TSharedRef<SWidget> MakeEnableTracesButton();
+		FReply OnEnableTracesClicked();
+
+		TSharedRef<SWidget> CreateEditorPreferencesButtonWidget();
+
+		void SetActiveRuntimeID(const FAtomRuntimeId InRuntimeID);
 		void InitDelegates();
 		TSharedRef<FTabManager::FLayout> GetDefaultTabLayout();
 
@@ -68,18 +87,26 @@ namespace Atom::Insights
 		FDelegateHandle OnRuntimeCreatedHandle;
 		FDelegateHandle OnRuntimeDestroyedHandle;
 
+		FDelegateHandle OnTraceStartedHandle;
+		FDelegateHandle OnOnlyTraceAtomChannelsPropertyChangedHandle;
+
 		FDelegateHandle OnPIEStartedHandle;
 		FDelegateHandle OnPIEStoppedHandle;
 
-		bool bOnlyTraceAtomChannels = false;
+		bool bIsLayoutReseting = false;
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
+
+		TSharedPtr<FUICommandList> CommandList;
+
+		TSharedPtr<FAtomInsightsToolbarWidgets> ToolbarWidgets;
 
 		TArray<TSharedPtr<FAtomRuntimeId>>  AtomRuntimeIDs;
 		TSharedPtr<SComboBox<TSharedPtr<FAtomRuntimeId>>> AtomRuntimeComboBox;
 
 		FAtomRuntimeId ActiveRuntimeID = INDEX_NONE;
+		int32 BookmarkIndex = 0;
 
 		TMap<FName, TSharedPtr<IDashboardViewFactory>> DashboardViewFactories;
 	};

@@ -116,6 +116,11 @@ namespace Atom::Insights
 		return AudioAnalyzerRack->CreateWidget(InOwnerTab, InSpawnTabArgs);
 	}
 
+	void FSubmixAudioAnalyzerRack::SetTitleWidget(TSharedPtr<SWidget> InTitleWidget)
+	{
+		AudioAnalyzerRack->SetTitleWidget(InTitleWidget);
+	}
+
 	void FSubmixAudioAnalyzerRack::RebuildAudioAnalyzerRack(TWeakObjectPtr<UAtomRackBase> InAtomRack)
 	{
 		using namespace ::Audio;
@@ -133,7 +138,7 @@ namespace Atom::Insights
 			return;
 		}
 
-		const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+		const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 		const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 
 		const FAtomRuntime* AtomRuntime = AtomRuntimeManager->GetAtomRuntimeRaw(AtomRuntimeID);
@@ -171,7 +176,7 @@ namespace Atom::Insights
 			return;
 		}
 
-		const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+		const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 		const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 
 		const FAtomRuntime* AtomRuntime = AtomRuntimeManager->GetAtomRuntimeRaw(AtomRuntimeID);

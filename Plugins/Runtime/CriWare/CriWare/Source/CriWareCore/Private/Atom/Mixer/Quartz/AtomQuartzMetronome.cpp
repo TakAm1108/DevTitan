@@ -1,4 +1,3 @@
-﻿
 #include "Atom/Mixer/Quartz/AtomQuartzMetronome.h"
 
 #include "Sound/QuartzSubscription.h"

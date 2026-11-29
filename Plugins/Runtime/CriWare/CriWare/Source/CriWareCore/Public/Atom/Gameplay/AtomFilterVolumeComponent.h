@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "AtomGameplayVolumeMutator.h"
@@ -19,9 +19,9 @@ public:
 	FAtomProxyMutator_Filter();
 	virtual ~FAtomProxyMutator_Filter() = default;
 
-	float ExteriorLPF = MAX_FILTER_FREQUENCY;
+	float ExteriorLPF = ATOM_MAX_FILTER_FREQUENCY;
 	float ExteriorLPFTime = 0.5f;
-	float InteriorLPF = MAX_FILTER_FREQUENCY;
+	float InteriorLPF = ATOM_MAX_FILTER_FREQUENCY;
 	float InteriorLPFTime = 0.5f;
 
 	virtual void Apply(FAtomInteriorSettings& InteriorSettings) const override;
@@ -67,7 +67,7 @@ private:
 
 	// The desired LPF frequency cutoff (in hertz) of sounds outside the volume when the player is inside the volume
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VolumeFilter", meta = (AllowPrivateAccess = "true", MinClamp = "24", MaxClamp = "24000", MinUI = "24", MaxUI = "24000", Units = Hz))
-	float ExteriorLPF = MAX_FILTER_FREQUENCY;
+	float ExteriorLPF = ATOM_MAX_FILTER_FREQUENCY;
 
 	// The time over which to interpolate from the current LPF to the desired LPF of sounds outside the volume when the player enters the volume
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VolumeFilter", meta = (AllowPrivateAccess = "true", Units = s))
@@ -75,7 +75,7 @@ private:
 
 	// The desired LPF frequency cutoff (in hertz) of sounds inside the volume when the player is outside the volume
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VolumeFilter", meta = (AllowPrivateAccess = "true", MinClamp = "24", MaxClamp = "24000", MinUI = "24", MaxUI = "24000", Units = Hz))
-	float InteriorLPF = MAX_FILTER_FREQUENCY;
+	float InteriorLPF = ATOM_MAX_FILTER_FREQUENCY;
 
 	// The time over which to interpolate from the current LPF to the desired LPF of sounds inside the volume when the player enters the volume
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VolumeFilter", meta = (AllowPrivateAccess = "true", Units = s))

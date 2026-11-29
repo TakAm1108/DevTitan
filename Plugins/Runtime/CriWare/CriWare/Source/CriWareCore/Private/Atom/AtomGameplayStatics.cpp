@@ -9,6 +9,7 @@
 #include "Atom/AtomSoundClass.h"
 #include "Atom/AtomComponent.h"
 #include "Atom/Interfaces/IAtomActorAisacParameter.h"
+#include "Atom/AtomTraceUtil.h"
 
 bool UAtomGameplayStatics::AreAnyListenersWithinRange(const UObject* WorldContextObject, const FVector& Location, float MaximumRange)
 {
@@ -83,8 +84,29 @@ void UAtomGameplayStatics::SetGlobalPitchModulation(const UObject* WorldContextO
 	}
 }
 
+void UAtomGameplayStatics::SetSoundClassDistanceScale(const UObject* WorldContextObject, UAtomSoundClass* SoundClass, float DistanceAttenuationScale, float TimeSec)
+{
+	if (!SoundClass || !GEngine)
+	{
+		return;
+	}
+
+	UWorld* ThisWorld = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
+	if (!ThisWorld || !ThisWorld->bAllowAudioPlayback || ThisWorld->IsNetMode(NM_DedicatedServer))
+	{
+		return;
+	}
+
+	if (FAtomRuntimeHandle AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeFromWorld(ThisWorld))
+	{
+		AtomRuntime->SetSoundClassDistanceScale(SoundClass, DistanceAttenuationScale, TimeSec);
+	}
+}
+
 void UAtomGameplayStatics::PlaySound2D(const UObject* WorldContextObject, UAtomSoundBase* Sound, float VolumeMultiplier /* = 1.f */, float PitchMultiplier /* = 1.f */, float StartTime /* = 0.f */, UAtomConcurrency* ConcurrencySettings /* = nullptr */, const AActor* OwningActor /* = nullptr */, bool bIsUISound /* = true */)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(UAtomGameplayStatics_PlaySound2D);
+
 	if (!Sound || !GEngine)
 	{
 		return;
@@ -132,7 +154,13 @@ void UAtomGameplayStatics::PlaySound2D(const UObject* WorldContextObject, UAtomS
 		TArray<FAtomAisacParameter> Params;
 		UAtomActorAisacParameter::Fill(ActiveSoundOwner, Params);
 
-		AtomRuntime->AddNewActiveSound(NewActiveSound, &Params);
+#if ATOM_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Atom::Trace::EventLog::ID::PlayRequestSound2D;
+#else
+		const FString* EventLogID = nullptr;
+#endif // ATOM_PROFILERTRACE_ENABLED
+
+		AtomRuntime->AddNewActiveSound(NewActiveSound, &Params, EventLogID);
 	}
 }
 

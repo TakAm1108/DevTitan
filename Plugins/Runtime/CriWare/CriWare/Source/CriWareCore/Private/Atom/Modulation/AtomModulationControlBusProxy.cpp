@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomModulationControlBusProxy.h"
 
 #include "Engine/World.h"
@@ -14,7 +14,7 @@
 UE_TRACE_EVENT_BEGIN(CriWareAtom, ControlBusActivate)
 UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 UE_TRACE_EVENT_FIELD(uint32, ControlBusID)
-UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ParamName)
 UE_TRACE_EVENT_END()
@@ -22,13 +22,13 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(CriWareAtom, ControlBusDeactivate)
 UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 UE_TRACE_EVENT_FIELD(uint32, ControlBusID)
-UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(CriWareAtom, GeneratorRegisterBus)
 UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 UE_TRACE_EVENT_FIELD(uint32, SourceID)
-UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 UE_TRACE_EVENT_FIELD(uint32, ModulatingSourceID)
 UE_TRACE_EVENT_FIELD(UE::Trace::WideString, BusName)
 UE_TRACE_EVENT_END()
@@ -36,7 +36,7 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(CriWareAtom, GeneratorActivate)
 UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 UE_TRACE_EVENT_FIELD(uint32, SourceID)
-UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_END()
 #endif // ATOM_PROFILERTRACE_ENABLED

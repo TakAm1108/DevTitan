@@ -1,8 +1,9 @@
-﻿
+
 #pragma once
 
 #include "CoreMinimal.h"
 #include "HAL/ThreadSafeBool.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 #include "Sound/QuartzSubscription.h"
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5

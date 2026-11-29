@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 
@@ -46,5 +46,5 @@ private:
 	static int32 GetAtomExSoundRendererNumPortsForAndroid(EAtomSoundRendererType RendererType);
 
 	FCriticalSection SuspendedCriticalSection;
-	bool bSuspended;
+	bool bSuspended = false;
 };

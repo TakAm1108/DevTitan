@@ -1,7 +1,8 @@
-﻿
+
 #include "ModulationMatrixDashboardViewFactory.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Fonts/FontMeasure.h"
 #include "Internationalization/Text.h"
 #include "Rendering/SlateRenderer.h"
@@ -13,8 +14,9 @@
 #include "ICriWareAtomInsightsEditorModule.h"
 #include "AtomInsightsStyle.h"
 #include "AtomInsightsTraceProviderBase.h"
+#include "AtomModulationEditorCommands.h"
 
-#define LOCTEXT_NAMESPACE "AtomModulationInsights"
+#define LOCTEXT_NAMESPACE "AtomInsights"
 
 namespace Atom::Insights
 {
@@ -44,6 +46,15 @@ namespace Atom::Insights
 		};
 
 		CreateDefaultColumnData();
+
+		FAtomModulationEditorCommands::Register();
+
+		BindCommands();
+	}
+
+	FModulationMatrixDashboardViewFactory::~FModulationMatrixDashboardViewFactory()
+	{
+		FAtomModulationEditorCommands::Unregister();
 	}
 
 	FName FModulationMatrixDashboardViewFactory::GetName() const
@@ -94,6 +105,7 @@ namespace Atom::Insights
 						const FSourceId SourceId = CastEntry(InData).SourceID;
 						return SourceId != INDEX_NONE ? FText::AsNumber(SourceId) : FText::GetEmpty();
 					},
+					nullptr	/* GetIconName */,
 					true /* bDefaultHidden */,
 					0.1f /* FillWidth */
 				}
@@ -103,6 +115,7 @@ namespace Atom::Insights
 				{
 					LOCTEXT("ModulationMatrix_ModulatingSourceDisplayName", "Modulating Source"),
 					[](const IDashboardDataViewEntry& InData) { return FText::FromString(CastEntry(InData).Name); },
+					nullptr	/* GetIconName */,
 					false /* bDefaultHidden */,
 					0.4f /* FillWidth */
 				}
@@ -129,6 +142,7 @@ namespace Atom::Insights
 
 						return FText::GetEmpty();
 					},
+					nullptr	/* GetIconName */,
 					false /* bDefaultHidden */,
 					0.125f /* FillWidth */
 				}
@@ -155,6 +169,16 @@ namespace Atom::Insights
 		{
 			OnDeviceDestroyedHandle = FAtomRuntimeManagerDelegates::OnAtomRuntimeDestroyed.AddSP(this, &FModulationMatrixDashboardViewFactory::OnAtomRuntimeDestroyed);
 		}
+	}
+
+	void FModulationMatrixDashboardViewFactory::BindCommands()
+	{
+		CommandList = MakeShared<FUICommandList>();
+
+		const FAtomModulationEditorCommands& Commands = FAtomModulationEditorCommands::Get();
+
+		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
+		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
 	}
 
 	TSharedRef<SWidget> FModulationMatrixDashboardViewFactory::MakeModulatingSourceTypeFilterWidget()
@@ -240,6 +264,29 @@ namespace Atom::Insights
 		];
 	}
 
+	TSharedPtr<SWidget> FModulationMatrixDashboardViewFactory::OnConstructContextMenu()
+	{
+		const FAtomModulationEditorCommands& Commands = FAtomModulationEditorCommands::Get();
+
+		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
+
+		MenuBuilder.BeginSection("ControlBusDashboardActions", LOCTEXT("AtomInsights_ModulationMatrix_HeaderText", "Modulation Matrix Options"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AtomInsights.Icon.SoundDashboard.Browse"));
+			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(),FSlateStyle::Get().CreateIcon("AtomInsights.Icon.SoundDashboard.Edit"));
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FReply FModulationMatrixDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const
+	{
+		return (CommandList && CommandList->ProcessCommandBindings(InKeyEvent)) ? FReply::Handled() : FReply::Unhandled();
+	}
+
 	void FModulationMatrixDashboardViewFactory::ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason)
 	{
 		FilterByModulatingSourceName();
@@ -272,11 +319,12 @@ namespace Atom::Insights
 
 					if (const float* FoundValuePtr = ModulationMatrixEntry.BusIDToValueMap.Find(BusId))
 					{
-						return FText::AsNumber(*FoundValuePtr, FSlateStyle::Get().GetAmpFloatFormat());
+						return FText::AsNumber(*FoundValuePtr, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 
 					return FText::GetEmpty();
 				},
+				nullptr	/* GetIconName */,
 				false /* bDefaultHidden */,
 				0.1f  /* FillWidth */
 			});

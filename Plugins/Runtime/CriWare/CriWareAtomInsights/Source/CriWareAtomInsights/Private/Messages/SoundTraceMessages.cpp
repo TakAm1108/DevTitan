@@ -1,16 +1,35 @@
-﻿
+
 #include "Messages/SoundTraceMessages.h"
 
 namespace Atom::Insights
 {
-	namespace SoundClassNames
+	namespace SoundMessageNames
 	{
-		const FString MetaSoundSource = TEXT("MetaSoundSource");
-		const FString SoundWaveProcedural = TEXT("AtomSoundWaveProcedural");
-		const FString SoundCue = TEXT("AtomSoundCue");
-		const FString SoundWave = TEXT("AtomSoundWave");
-		//const FString Sound = TEXT("AtomSound...");
+		const FName SoundStart = "SoundStart";
+		const FName SoundIsAlivePing = "SoundIsAlivePing";
+		const FName SoundPlaybackStart = "SoundPlaybackStart";
+		const FName SoundPlaybackIsAlivePing = "SoundPlaybackIsAlivePing";
+		const FName SoundPlaybackStop = "SoundPlaybackStop";
+		const FName SoundStop = "SoundStop";
+
+		const FName PriorityParam = "Priority";
+		const FName DistanceParam = "Distance";
+		const FName DistanceAttenuationParam = "DistanceAttenuation";
+		const FName HPFFreqParam = "HPFFreq";
+		const FName LPFFreqParam = "LPFFreq";
+		const FName EnvelopeParam = "Envelope";
+		const FName PitchParam = "Pitch";
+		const FName VolumeParam = "Volume";
+		const FName RelativeRenderCostParam = "RelativeRenderCost";
 	}
+
+	namespace SoundMessageUtils
+	{
+		uint64 GeneratePlayOrderUniqueID(const uint32 ActiveSoundPlayOrder, const uint32 WaveInstancePlayOrder)
+		{
+			return (static_cast<uint64>(ActiveSoundPlayOrder) << 32) + static_cast<uint64>(WaveInstancePlayOrder);
+		}
+	};
 
 	FSoundMessageBase::FSoundMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
 	{
@@ -18,20 +37,18 @@ namespace Atom::Insights
 
 		RuntimeID = static_cast<FAtomRuntimeId>(EventData.GetValue<uint32>("RuntimeID"));
 		Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
-		PlayOrder = EventData.GetValue<uint32>("PlayOrder");
 	}
 
 	FSoundStartMessage::FSoundStartMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSoundMessageBase(InContext)
 	{
 		const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-		EventData.GetString("Name", Name);
+		EventData.GetString("AssetPath", Name);
+		ActiveSoundPlayOrder = EventData.GetValue<uint32>("PlayOrder");
 
 		FString SoundClassName;
-		FString SoundSuperClassName;
 
 		EventData.GetString("SoundClassName", SoundClassName);
-		EventData.GetString("SoundSuperClassName", SoundSuperClassName);
 
 		if (SoundClassName == SoundClassNames::SoundCue)
 		{
@@ -41,8 +58,11 @@ namespace Atom::Insights
 		{
 			EntryType = ESoundDashboardEntryType::SoundWave;
 		}
-		else if (SoundClassName == SoundClassNames::SoundWaveProcedural
-			|| SoundSuperClassName == SoundClassNames::SoundWaveProcedural)
+		else if (SoundClassName == SoundClassNames::ExternalSound)
+		{
+			EntryType = ESoundDashboardEntryType::ExternalSource;
+		}
+		else if (SoundClassName == SoundClassNames::SoundWaveProcedural)
 		{
 			EntryType = ESoundDashboardEntryType::ProceduralSource;
 		}
@@ -50,16 +70,57 @@ namespace Atom::Insights
 		{
 			EntryType = ESoundDashboardEntryType::None;
 		}
+
+		EventData.GetString("ActorLabel", ActorLabel);
+	}
+
+	uint32 FSoundStartMessage::GetSizeOf() const
+	{
+		// Start with the fixed size of the struct
+		uint32 MemorySize = sizeof(FSoundStartMessage);
+
+		// Add any dynamically sized members
+		MemorySize += Name.GetAllocatedSize();
+		MemorySize += ActorLabel.GetAllocatedSize();
+
+		return MemorySize;
+	}
+
+	uint32 FSoundPlaybackStartMessage::GetSizeOf() const
+	{
+		return FSoundStartMessage::GetSizeOf() + sizeof(ActiveSoundPlayOrder) + ComponentName.GetAllocatedSize();
+	}
+
+	uint32 FSoundStopMessage::GetSizeOf() const
+	{
+		return sizeof(FSoundStopMessage);
 	}
 
 	FSoundDashboardEntry::FSoundDashboardEntry()
 	{
-		constexpr uint32 DataPointsCapacity = 256;
+		constexpr uint32 DataPointsCapacity = 256u;
 
-		PriorityDataPoints.SetCapacity(DataPointsCapacity);
-		DistanceDataPoints.SetCapacity(DataPointsCapacity);
-		AmplitudeDataPoints.SetCapacity(DataPointsCapacity);
-		VolumeDataPoints.SetCapacity(DataPointsCapacity);
-		PitchDataPoints.SetCapacity(DataPointsCapacity);
+		PriorityDataRange.SetCapacity(DataPointsCapacity);
+		DistanceDataRange.SetCapacity(DataPointsCapacity);
+		DistanceAttenuationDataRange.SetCapacity(DataPointsCapacity);
+		LPFFreqDataRange.SetCapacity(DataPointsCapacity);
+		HPFFreqDataRange.SetCapacity(DataPointsCapacity);
+		AmplitudeDataRange.SetCapacity(DataPointsCapacity);
+		VolumeDataRange.SetCapacity(DataPointsCapacity);
+		PitchDataRange.SetCapacity(DataPointsCapacity);
+		RelativeRenderCostDataRange.SetCapacity(DataPointsCapacity);
+	}
+
+	void FSoundDashboardEntry::ResetDataBuffers(const uint32 DataPointsCapacity)
+	{
+		PriorityDataRange.Reset(DataPointsCapacity);
+		DistanceDataRange.Reset(DataPointsCapacity);
+		DistanceAttenuationDataRange.Reset(DataPointsCapacity);
+		LPFFreqDataRange.Reset(DataPointsCapacity);
+		HPFFreqDataRange.Reset(DataPointsCapacity);
+		AmplitudeDataRange.Reset(DataPointsCapacity);
+		VolumeDataRange.Reset(DataPointsCapacity);
+		PitchDataRange.Reset(DataPointsCapacity);
+		RelativeRenderCostDataRange.Reset(DataPointsCapacity);
 	}
 }

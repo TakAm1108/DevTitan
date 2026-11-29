@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Gameplay/AtomGameplayVolume.h"
 
 #include "Components/BrushComponent.h"
@@ -169,8 +169,8 @@ void AAtomGameplayVolume::AddProxy() const
 {
 	if (AGVComponent)
 	{
-		AGVComponent->OnProxyEnter.AddUniqueDynamic(this, &AAtomGameplayVolume::OnListenerEnter);
-		AGVComponent->OnProxyExit.AddUniqueDynamic(this, &AAtomGameplayVolume::OnListenerExit);
+		AGVComponent->OnProxyEnter.AddUniqueDynamic(const_cast<AAtomGameplayVolume*>(this), &AAtomGameplayVolume::OnListenerEnter);
+		AGVComponent->OnProxyExit.AddUniqueDynamic(const_cast<AAtomGameplayVolume*>(this), &AAtomGameplayVolume::OnListenerExit);
 		AGVComponent->Activate();
 	}
 }

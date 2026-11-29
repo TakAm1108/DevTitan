@@ -1,8 +1,15 @@
-﻿
+
 #include "Views/SoundDashboardViewFactory.h"
 
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Misc/EnumClassFlags.h"
+#include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#endif // WITH_EDITOR
 
 #include "CriWareAtomInsightsModule.h"
 #include "Messages/SoundTraceMessages.h"
@@ -10,12 +17,12 @@
 #include "SoundDashboardCommands.h"
 #include "Views/SAudioFilterBar.h"
 #include "AtomInsightsStyle.h"
-
+#include "AtomInsightsUtils.h"
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "Atom/AtomDebug.h"
 #include "Atom/AtomRuntimeManager.h"
+#include "AtomInsightsDetailsSelectionManager.h"
+#include "ICriWareAtomInsightsModule.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AtomInsights"
@@ -36,22 +43,21 @@ namespace Atom::Insights
 			return static_cast<FSoundDashboardEntry&>(InData);
 		};
 
-		float GetLastEntryArrayValue(const ::Audio::TCircularAudioBuffer<FDataPoint>& InDataPoints)
+		void OnDefaultPlotRangesChanged(bool bRequestWriteSettings = true)
 		{
-			if (InDataPoints.Num() > 0)
+#if WITH_EDITOR
+			if (bRequestWriteSettings)
 			{
-				const ::Audio::DisjointedArrayView<const FDataPoint> DataPointsDisjointedArrayView = InDataPoints.PeekInPlace(InDataPoints.Num());
-				return DataPointsDisjointedArrayView.FirstBuffer.Last().Value;
+				FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
 			}
-
-			return 0.0f;
-		};
+#endif // WITH_EDITOR
+		}
 
 		bool SetFilteredVisibility(IDashboardDataTreeViewEntry& InEntry, const FString& InFilterString)
 		{
 			FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
 
-			bool bEntryMatchesTextFilter = SoundEntry.GetDisplayName().ToString().Contains(InFilterString);
+			bool bEntryMatchesTextFilter = SoundEntry.GetDisplayNameStr().Contains(InFilterString);
 
 			if (bEntryMatchesTextFilter)
 			{
@@ -100,20 +106,154 @@ namespace Atom::Insights
 		bool IsVisible(const IDashboardDataTreeViewEntry& InEntry, const bool bShowRecentlyStoppedSounds)
 		{
 			const FSoundDashboardEntry& SoundEntry = CastEntry(InEntry);
-			return SoundEntry.bIsVisible && (bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT);
+
+			return SoundEntry.bIsVisible && ((bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT) || SoundEntry.bForceKeepEntryAlive);
 		}
 
-		void CacheInitExpandStateRecursive(FSoundDashboardEntry& SoundEntry)
+		FSlateColor GetIconColor(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
 		{
+			const FSoundDashboardEntry& SoundDashboardEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InEntry);
+
+			switch (SoundDashboardEntry.EntryType)
+			{
+				case ESoundDashboardEntryType::SoundCue:
+					return FSlateColor(FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.SoundCueColor"));
+
+				case ESoundDashboardEntryType::SoundWave:
+					return FSlateColor(FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.SoundWaveColor"));
+
+				case ESoundDashboardEntryType::ExternalSource:
+					return FSlateColor(FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.MetaSoundColor"));
+
+				case ESoundDashboardEntryType::ProceduralSource:
+					return FSlateColor(FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.ProceduralSourceColor"));
+
+				case ESoundDashboardEntryType::Pinned:
+					return FSlateColor(FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.PinnedColor"));
+
+				case ESoundDashboardEntryType::None:
+				default:
+					return FSlateColor(FColor::White);
+			}
+		};
+
+		TSharedRef<SBox> CreateButtonContentWidget(const FName& InIconName = FName(), const FText& InLabel = FText::GetEmpty(), const FName& InTextStyle = TEXT("ButtonText"))
+		{
+			TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
+
+			// Button icon (optional)
+			if (!InIconName.IsNone())
+			{
+				ButtonContainerWidget->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image(FSlateStyle::Get().GetBrush(InIconName))
+					];
+			}
+
+			// Button text (optional)
+			if (!InLabel.IsEmpty())
+			{
+				const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
+
+				ButtonContainerWidget->AddSlot()
+					.VAlign(VAlign_Center)
+					.Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+							.TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
+							.Justification(ETextJustify::Center)
+							.Text(InLabel)
+					];
+			}
+
+			return SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					ButtonContainerWidget
+				];
+		};
+
+		TSharedRef<SBox> CreateMuteSoloSelectedButtonContent(const FName& InIconName,
+			const FName& InTextStyle,
+			TFunction<FSlateColor()> InColorFunction,
+			TFunction<FText()> InTextFunction)
+		{
+			TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
+
+			if (!InIconName.IsNone())
+			{
+				ButtonContainerWidget->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+							.ColorAndOpacity_Lambda([InColorFunction]() { return InColorFunction(); })
+							.Image(FSlateStyle::Get().GetBrush(InIconName))
+					];
+			}
+
+			const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
+
+			ButtonContainerWidget->AddSlot()
+				.VAlign(VAlign_Center)
+				.Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+						.TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
+						.Justification(ETextJustify::Center)
+						.Text_Lambda([InTextFunction]() { return InTextFunction(); })
+						.ColorAndOpacity_Lambda([InColorFunction]() { return InColorFunction(); })
+				];
+
+			return SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					ButtonContainerWidget
+				];
+		};
+
+		void RefreshInitExpandStateRecursive(FSoundDashboardEntry& SoundEntry)
+		{
+			SoundEntry.bHasSetInitExpansion = false;
+
 			for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : SoundEntry.Children)
 			{
 				if (ChildEntry.IsValid())
 				{
-					CacheInitExpandStateRecursive(CastEntry(*ChildEntry));
+					RefreshInitExpandStateRecursive(CastEntry(*ChildEntry));
+				}
+			}
+		}
+		
+		bool EntryCanHaveChildren(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry)
+		{
+			const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InEntry);
+
+			const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
+
+			return IsCategoryItem(*InEntry) || bIsSoundCueType;
+		}
+
+		bool IsDescendant(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const TSharedPtr<IDashboardDataTreeViewEntry>& InChildCandidate)
+		{
+			if (InEntry.IsValid() && EntryCanHaveChildren(InEntry.ToSharedRef()))
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : InEntry->Children)
+				{
+					if (ChildEntry == InChildCandidate || IsDescendant(ChildEntry, InChildCandidate))
+					{
+						return true;
+					}
 				}
 			}
 
-			SoundEntry.bShouldForceExpandChildren = SoundEntry.bIsExpanded;
+			return false;
 		}
 
 		bool HasPinEntryType(const IDashboardDataTreeViewEntry& InEntry, const FSoundDashboardEntry::EPinnedEntryType PinnedEntryType)
@@ -174,13 +314,34 @@ namespace Atom::Insights
 			return TotalNumChildren;
 		}
 
+		void ClampMaxTimeoutRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const double NewTimeOutTimestamp)
+		{
+			if (!Entry.IsValid())
+			{
+				return;
+			}
+
+			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+			// Clamp max timeout to the current max timeout from the settings
+			if (SoundEntry.TimeoutTimestamp != INVALID_TIMEOUT && SoundEntry.TimeoutTimestamp > NewTimeOutTimestamp)
+			{
+				SoundEntry.TimeoutTimestamp = NewTimeOutTimestamp;
+			}
+
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+			{
+				ClampMaxTimeoutRecursive(Child, NewTimeOutTimestamp);
+			}
+		}
+
 #if WITH_EDITOR
 		void SetMuteSolo(const IDashboardDataTreeViewEntry& InEntry, const EMuteSoloMode InMuteSoloMode, const bool bInOnOff)
 		{
 #if ENABLE_ATOM_DEBUG
 			if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
 			{
-				Atom::FAtomDebugger& AtomDebugger = AtomRuntimeManager->GetDebugger();
+				::Atom::FAtomDebugger& AtomDebugger = AtomRuntimeManager->GetDebugger();
 
 				const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
 
@@ -190,20 +351,18 @@ namespace Atom::Insights
 					return;
 				}
 
-				const FName SoundAssetDisplayName(SoundEntry.GetDisplayName().ToString());
-
-				const bool bIsSoundCueType = false;//SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
+				const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
 
 				if (!bIsSoundCueType)
 				{
 					switch (InMuteSoloMode)
 					{
 						case EMuteSoloMode::Mute:
-							AtomDebugger.SetMuteSoundWave(SoundAssetDisplayName, bInOnOff);
+							AtomDebugger.SetMuteSoundWave(SoundEntry.GetDisplayFName(), bInOnOff);
 							break;
 
 						case EMuteSoloMode::Solo:
-							AtomDebugger.SetSoloSoundWave(SoundAssetDisplayName, bInOnOff);
+							AtomDebugger.SetSoloSoundWave(SoundEntry.GetDisplayFName(), bInOnOff);
 							break;
 
 						default:
@@ -227,24 +386,22 @@ namespace Atom::Insights
 #if ENABLE_ATOM_DEBUG
 			if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
 			{
-				Atom::FAtomDebugger& AtomDebugger = AtomRuntimeManager->GetDebugger();
+				::Atom::FAtomDebugger& AtomDebugger = AtomRuntimeManager->GetDebugger();
 
 				const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
 
-				const FName SoundAssetDisplayName(SoundEntry.GetDisplayName().ToString());
-
-				const bool bIsSoundCueType = false; // SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
+				const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
 
 				if (!bIsSoundCueType)
 				{
 					switch (InMuteSoloMode)
 					{
 						case EMuteSoloMode::Mute:
-							AtomDebugger.ToggleMuteSoundWave(SoundAssetDisplayName);
+							AtomDebugger.ToggleMuteSoundWave(SoundEntry.GetDisplayFName());
 							break;
 
 						case EMuteSoloMode::Solo:
-							AtomDebugger.ToggleSoloSoundWave(SoundAssetDisplayName);
+							AtomDebugger.ToggleSoloSoundWave(SoundEntry.GetDisplayFName());
 							break;
 
 						default:
@@ -263,75 +420,68 @@ namespace Atom::Insights
 #endif // ENABLE_ATOM_DEBUG
 		}
 
-		bool IsMuteSolo(const IDashboardDataTreeViewEntry& InEntry, const bool bInCheckChildren, const EMuteSoloMode InMuteSoloMode)
-		{
 #if ENABLE_ATOM_DEBUG
-			if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
+		bool IsMuteSolo(::Atom::FAtomDebugger& InAtomDebugger, const IDashboardDataTreeViewEntry& InEntry, const bool bInCheckChildren, const EMuteSoloMode InMuteSoloMode)
+		{
+			const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
+
+			// Treat hidden original entries as muted/soloed to ensure the parent category reflects the correct state
+			if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
 			{
-				Atom::FAtomDebugger& AtomDebugger = AtomRuntimeManager->GetDebugger();
+				return true;
+			}
 
-				const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
+			const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
 
-				// Treat hidden original entries as muted/soloed to ensure the parent category reflects the correct state
-				if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+			if (!bIsSoundCueType)
+			{
+				switch (InMuteSoloMode)
 				{
-					return true;
-				}
-
-				const FName SoundAssetDisplayName(SoundEntry.GetDisplayName().ToString());
-
-				const bool bIsSoundCueType = false; // SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
-
-				if (!bIsSoundCueType)
-				{
-					switch (InMuteSoloMode)
+					case EMuteSoloMode::Mute:
 					{
-						case EMuteSoloMode::Mute:
+						if (InAtomDebugger.IsMuteSoundWave(SoundEntry.GetDisplayFName()))
 						{
-							if (AtomDebugger.IsMuteSoundWave(SoundAssetDisplayName))
-							{
-								return true;
-							}
-
-							break;
+							return true;
 						}
 
-						case EMuteSoloMode::Solo:
-						{
-							if (AtomDebugger.IsSoloSoundWave(SoundAssetDisplayName))
-							{
-								return true;
-							}
-
-							break;
-						}
-
-						default:
-							break;
-					}
-				}
-
-				if (bInCheckChildren)
-				{
-					uint32 NumChildrenMuteSolo = 0;
-
-					for (const TSharedPtr<IDashboardDataTreeViewEntry>& SoundEntryChild : SoundEntry.Children)
-					{
-						if (SoundEntryChild.IsValid() && IsMuteSolo(*SoundEntryChild, true /*bInCheckChildren*/, InMuteSoloMode))
-						{
-							++NumChildrenMuteSolo;
-						}
+						break;
 					}
 
-					const bool bAllChildrenMuteSolo = !SoundEntry.Children.IsEmpty() && NumChildrenMuteSolo == SoundEntry.Children.Num();
+					case EMuteSoloMode::Solo:
+					{
+						if (InAtomDebugger.IsSoloSoundWave(SoundEntry.GetDisplayFName()))
+						{
+							return true;
+						}
 
-					return bAllChildrenMuteSolo;
+						break;
+					}
+
+					default:
+						break;
 				}
 			}
-#endif // ENABLE_ATOM_DEBUG
+
+			if (bInCheckChildren)
+			{
+				uint32 NumChildrenMuteSolo = 0;
+
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& SoundEntryChild : SoundEntry.Children)
+				{
+					if (SoundEntryChild.IsValid() && IsMuteSolo(InAtomDebugger, *SoundEntryChild, true /*bInCheckChildren*/, InMuteSoloMode))
+					{
+						++NumChildrenMuteSolo;
+					}
+				}
+
+				const bool bAllChildrenMuteSolo = !SoundEntry.Children.IsEmpty() && NumChildrenMuteSolo == SoundEntry.Children.Num();
+
+				return bAllChildrenMuteSolo;
+			}
 
 			return false;
 		}
+#endif // ENABLE_ATOM_DEBUG
 
 		void ClearMutesAndSolos()
 		{
@@ -348,11 +498,74 @@ namespace Atom::Insights
 		const FText FiltersTooltip = LOCTEXT("CurveFiltersToolTip", "Filters what kind of sounds types can be displayed.");
 
 		const FText SoundCueCategoryName = LOCTEXT("SoundDashboard_Filter_SoundCueNameText", "Sound Cue");
-		const FText ProceduralSourceCategoryName = LOCTEXT("SoundDashboard_Filter_ProceduralSourceNameText", "Procedural Source");
 		const FText SoundWaveCategoryName = LOCTEXT("SoundDashboard_Filter_SoundWaveNameText", "Sound Wave");
+		const FText ExternalSourceCategoryName = LOCTEXT("SoundDashboard_Filter_ExternalSourceNameText", "External Source");
+		const FText ProceduralSourceCategoryName = LOCTEXT("SoundDashboard_Filter_ProceduralSourceNameText", "Procedural Source");
 		const FText PinnedCategoryName = LOCTEXT("SoundDashboard_Filter_PinnedNameText", "Pinned");
-		// @TODO UE-250399: Hide category pending to implement
-		//const FText HiddenCategoryName = LOCTEXT("SoundDashboard_Filter_HiddenNameText", "Hidden");
+
+		const FName MuteColumnName = "Mute";
+		const FText MuteColumnDisplayName = LOCTEXT("SoundDashboard_MuteColumnDisplayName", "Mute");
+		const FText MuteColumnTooltip = LOCTEXT("SoundDashboard_MuteColumnTooltip", "Mute a sound/category.\nMute will apply to all instances of an asset.");
+
+		const FName SoloColumnName = "Solo";
+		const FText SoloColumnDisplayName = LOCTEXT("SoundDashboard_SoloColumnDisplayName", "Solo");
+		const FText SoloColumnTooltip = LOCTEXT("SoundDashboard_SoloColumnTooltip", "Solo a sound/category.\nMute will apply to all instances of an asset.");
+
+		const FName PlotColumnName = "Plot";
+		const FText PlotColumnDisplayName = LOCTEXT("SoundDashboard_PlotColumnDisplayName", "Plot");
+		const FText PlotColumnTooltip = LOCTEXT("SoundDashboard_PlotColumnTooltip", "Plot property values for a category/sound instance/aggregate data for a parent active sound instance.\nPlots will appear in the Plots tab in Atom Insights.");
+
+		const FName NameColumnName = "Name";
+		const FText NameColumnDisplayName = LOCTEXT("SoundDashboard_NameColumnDisplayName", "Name");
+		const FText NameColumnTooltip = LOCTEXT("SoundDashboard_NameColumnTooltip", "The name of the sound/category.");
+
+		const FName PlayOrderColumnName = "PlayOrder";
+		const FText PlayOrderColumnDisplayName = LOCTEXT("SoundDashboard_PlayOrderColumnDisplayName", "Play Order");
+		const FText PlayOrderColumnTooltip = LOCTEXT("SoundDashboard_PlayOrderColumnTooltip", "The order in which a sound was played.\nFirst Num = Active Sound Play Order, Second Num = Wave Instance Play Order.");
+
+		const FName PriorityColumnName = "Priority";
+		const FText PriorityColumnDisplayName = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority");
+		const FText PriorityColumnTooltip = LOCTEXT("SoundDashboard_PriorityColumnTooltip", "The priority of a sound.\nUsed to determine whether sound can play or remain active if channel limit is met, where higher value is higher priority.");
+
+		const FName DistanceColumnName = "Distance";
+		const FText DistanceColumnDisplayName = LOCTEXT("SoundDashboard_DistanceColumnDisplayName", "Distance");
+		const FText DistanceColumnTooltip = LOCTEXT("SoundDashboard_DistanceColumnTooltip", "The distance from the sound source to the listener.");
+
+		const FName DistanceAttenuationColumnName = "DistanceAttenuation";
+		const FText DistanceAttenuationColumnDisplayName = LOCTEXT("SoundDashboard_DistanceAttenuationColumnDisplayName", "Distance/Occlusion Attenuation");
+		const FText DistanceAttenuationColumnTooltip = LOCTEXT("SoundDashboard_DistanceAttenuationColumnTooltip", "The amount of attenuation applied by the combined effect of distance and occlusion.");
+
+		const FName AmplitudeColumnName = "Amplitude";
+		const FText AmplitudeColumnDisplayName = LOCTEXT("SoundDashboard_AmplitudeColumnDisplayName", "Amp (Peak)");
+		const FText AmplitudeColumnTooltip = LOCTEXT("SoundDashboard_AmplitudeColumnTooltip", "The measured peak amplitude of the sound.\nMeasured in either decibels or linear volume.\nThe units of measurement can be changed in the Sound tab settings.");
+
+		const FName VolumeColumnName = "Volume";
+		const FText VolumeColumnDisplayName = LOCTEXT("SoundDashboard_VolumeColumnDisplayName", "Volume");
+		const FText VolumeColumnTooltip = LOCTEXT("SoundDashboard_VolumeColumnTooltip", "The volume multiplier applied to a sound.");
+
+		const FName LPFFreqColumnName = "LPFFreq";
+		const FText LPFFreqColumnDisplayName = LOCTEXT("SoundDashboard_LPFFreqColumnDisplayName", "LPF Freq (Hz)");
+		const FText LPFFreqColumnTooltip = LOCTEXT("SoundDashboard_LPFFreqColumnTooltip", "The frequency of the Low Pass Filter applied to the sound, measured in Hertz.\nFrequencies above the value will be filtered.");
+
+		const FName HPFFreqColumnName = "HPFFreq";
+		const FText HPFFreqColumnDisplayName = LOCTEXT("SoundDashboard_HPFFreqColumnDisplayName", "HPF Freq (Hz)");
+		const FText HPFFreqColumnTooltip = LOCTEXT("SoundDashboard_HPFColumnTooltip", "The frequency of the High Pass Filter applied to the sound, measured in Hertz.\nFrequencies below the value will be filtered.");
+
+		const FName PitchColumnName = "Pitch";
+		const FText PitchColumnDisplayName = LOCTEXT("SoundDashboard_PitchColumnDisplayName", "Pitch");
+		const FText PitchColumnTooltip = LOCTEXT("SoundDashboard_PitchColumnTooltip", "The pitch multiplier applied to a sound.");
+
+		const FName RelativeRenderCostColumnName = "RelativeRenderCost";
+		const FText RelativeRenderCostColumnDisplayName = LOCTEXT("SoundDashboard_RelativeRenderCostColumnDisplayName", "Rel. Render Cost");
+		const FText RelativeRenderCostColumnTooltip = LOCTEXT("SoundDashboard_RelativeRenderCostColumnTooltip", "The estimated relative render cost of the sound.");
+
+		const FName ActorLabelColumnName = "ActorLabel";
+		const FText ActorLabelColumnDisplayName = LOCTEXT("SoundDashboard_ActorLabelColumnDisplayName", "Actor Label");
+		const FText ActorLabelColumnTooltip = LOCTEXT("SoundDashboard_ActorLabelColumnTooltip", "The label or name of the Actor this sound is playing on (if applicable).");
+
+		const FName CategoryColumnName = "Category";
+		const FText CategoryColumnDisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category");
+		const FText CategoryColumnTooltip = LOCTEXT("SoundDashboard_CategoryColumnTooltip", "The type of sound asset this sound belongs to.");
 	} // namespace FSoundDashboardViewFactoryPrivate
 
 	/////////////////////////////////////////////////////////////////////////////////////////
@@ -370,32 +583,17 @@ namespace Atom::Insights
 		{
 			// Only copy data that has possibly changed from the other entry
 			PinnedEntry.TimeoutTimestamp = OriginalEntry.TimeoutTimestamp;
-
-			PinnedEntry.bShouldForceExpandChildren = OriginalEntry.bShouldForceExpandChildren;
 			PinnedEntry.bIsVisible = OriginalEntry.bIsVisible;
 
-			// Just copy the last entry in the buffer rather than the whole buffer
-			auto AddLastValueInBuffer = [](::Audio::TCircularAudioBuffer<FDataPoint>& To, const ::Audio::TCircularAudioBuffer<FDataPoint>& From)
-			{
-				if (From.Num() == 0)
-				{
-					return;
-				}
-
-				if (To.Num() > 0)
-				{
-					To.Pop(1);
-				}
-
-				const ::Audio::DisjointedArrayView<const FDataPoint> DataPointsDisjointedArrayView = From.PeekInPlace(From.Num());
-				To.Push(DataPointsDisjointedArrayView.FirstBuffer.Last());
-			};
-
-			AddLastValueInBuffer(PinnedEntry.PriorityDataPoints, OriginalEntry.PriorityDataPoints);
-			AddLastValueInBuffer(PinnedEntry.DistanceDataPoints, OriginalEntry.DistanceDataPoints);
-			AddLastValueInBuffer(PinnedEntry.AmplitudeDataPoints, OriginalEntry.AmplitudeDataPoints);
-			AddLastValueInBuffer(PinnedEntry.VolumeDataPoints, OriginalEntry.VolumeDataPoints);
-			AddLastValueInBuffer(PinnedEntry.PitchDataPoints, OriginalEntry.PitchDataPoints);
+			PinnedEntry.PriorityDataPoint = OriginalEntry.PriorityDataPoint;
+			PinnedEntry.DistanceDataPoint = OriginalEntry.DistanceDataPoint;
+			PinnedEntry.DistanceAttenuationDataPoint = OriginalEntry.DistanceAttenuationDataPoint;
+			PinnedEntry.LPFFreqDataPoint = OriginalEntry.LPFFreqDataPoint;
+			PinnedEntry.HPFFreqDataPoint = OriginalEntry.HPFFreqDataPoint;
+			PinnedEntry.AmplitudeDataPoint = OriginalEntry.AmplitudeDataPoint;
+			PinnedEntry.VolumeDataPoint = OriginalEntry.VolumeDataPoint;
+			PinnedEntry.PitchDataPoint = OriginalEntry.PitchDataPoint;
+			PinnedEntry.RelativeRenderCostDataPoint = OriginalEntry.RelativeRenderCostDataPoint;
 		};
 	} // namespace FPinnedSoundEntryWrapperPrivate
 
@@ -468,7 +666,7 @@ namespace Atom::Insights
 
 		// Remove any pinned items whose original data entries have been removed
 		
-		// Note: Active sounds restart with the same PlayOrderID when realizing after virtualizing, but WaveInstances start with new Play Order IDs, which creates new dashboard entries.
+		// Note: Active sounds restart with the same PlayOrderID when realizing after virtualizing, but PlaybackInstances start with new Play Order IDs, which creates new dashboard entries.
 		// To fix this edge case, when a pinned entry loses it's original entry, double check that a new one hasn't appeared in it's place.
 		// If it has, recreate the child entries.
 		bool bCanBeRecovered = false;
@@ -526,6 +724,29 @@ namespace Atom::Insights
 		return PinnedSectionEntry.IsValid() && (OriginalDataEntry.IsValid() || FSoundDashboardViewFactoryPrivate::IsCategoryItem(*PinnedSectionEntry));
 	}
 
+	TSharedPtr<IDashboardDataTreeViewEntry> FPinnedSoundEntryWrapper::FindOriginalEntryInChildren(const TSharedPtr<IDashboardDataTreeViewEntry>& PinnedEntry)
+	{
+		if (!PinnedEntry.IsValid())
+		{
+			return nullptr;
+		}
+
+		if (GetPinnedSectionEntry() == PinnedEntry)
+		{
+			return GetOriginalDataEntry();
+		}
+
+		for (const TSharedPtr<FPinnedSoundEntryWrapper>& ChildPinnedEntryWrapper : PinnedWrapperChildren)
+		{
+			TSharedPtr<IDashboardDataTreeViewEntry> FoundEntry = ChildPinnedEntryWrapper->FindOriginalEntryInChildren(PinnedEntry);
+			if (FoundEntry.IsValid())
+			{
+				return FoundEntry;
+			}
+		}
+		return nullptr;
+	}
+
 	/////////////////////////////////////////////////////////////////////////////////////////
 	// FSoundDashboardViewFactory
 	FSoundDashboardViewFactory::FSoundDashboardViewFactory()
@@ -533,6 +754,7 @@ namespace Atom::Insights
 		FTraceModule& AtomInsightsTraceModule = static_cast<FTraceModule&>(FCriWareAtomInsightsModule::GetChecked().GetTraceModule());
 
 		const TSharedPtr<FSoundTraceProvider> SoundsTraceProvider = MakeShared<FSoundTraceProvider>();
+		SoundsTraceProvider->OnProcessPlotData.AddRaw(this, &FSoundDashboardViewFactory::ProcessPlotData);
 
 		AtomInsightsTraceModule.AddTraceProvider(SoundsTraceProvider);
 
@@ -544,11 +766,27 @@ namespace Atom::Insights
 		FSoundDashboardCommands::Register();
 
 		BindCommands();
+
+#if WITH_EDITOR
+		FAtomSoundDashboardSettings::OnReadSettings.AddRaw(this, &FSoundDashboardViewFactory::OnReadEditorSettings);
+		FAtomSoundDashboardSettings::OnWriteSettings.AddRaw(this, &FSoundDashboardViewFactory::OnWriteEditorSettings);
+#endif
 	}
 
 	FSoundDashboardViewFactory::~FSoundDashboardViewFactory()
 	{
+		const TSharedPtr<FSoundTraceProvider> Provider = FindProvider<FSoundTraceProvider>();
+		if (Provider.IsValid())
+		{
+			Provider->OnProcessPlotData.RemoveAll(this);
+		}
+
 		FSoundDashboardCommands::Unregister();
+
+#if WITH_EDITOR
+		FAtomSoundDashboardSettings::OnReadSettings.RemoveAll(this);
+		FAtomSoundDashboardSettings::OnWriteSettings.RemoveAll(this);
+#endif
 	}
 
 	FName FSoundDashboardViewFactory::GetName() const
@@ -584,8 +822,41 @@ namespace Atom::Insights
 		CommandList->MapAction(Commands.GetEditCommand(),   FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::OpenSoundAsset), FCanExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::SelectedItemsIncludesAnAsset));
 #endif // WITH_EDITOR
 
-		// @TODO UE-250399: Hide category pending to implement
-		//CommandList->MapAction(Commands.GetHideCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::HideSound));
+		CommandList->MapAction(
+			Commands.GetViewFullTreeCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeTreeViewingMode(EAtomSoundDashboardTreeViewingOptions::FullTree); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return TreeViewingMode == EAtomSoundDashboardTreeViewingOptions::FullTree; }));
+
+		CommandList->MapAction(
+			Commands.GetViewActiveSoundsCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeTreeViewingMode(EAtomSoundDashboardTreeViewingOptions::ActiveSounds); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return TreeViewingMode == EAtomSoundDashboardTreeViewingOptions::ActiveSounds; }));
+
+		CommandList->MapAction(
+			Commands.GetViewFlatList(),
+			FExecuteAction::CreateLambda([this]() { ChangeTreeViewingMode(EAtomSoundDashboardTreeViewingOptions::FlatList); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return TreeViewingMode == EAtomSoundDashboardTreeViewingOptions::FlatList; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoExpandCategoriesCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeAutoExpandMode(EAtomSoundDashboardAutoExpandOptions::Categories); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoExpandMode == EAtomSoundDashboardAutoExpandOptions::Categories; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoExpandEverythingCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeAutoExpandMode(EAtomSoundDashboardAutoExpandOptions::Everything); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoExpandMode == EAtomSoundDashboardAutoExpandOptions::Everything; }));
+
+		CommandList->MapAction(
+			Commands.GetAutoExpandNothingCommand(),
+			FExecuteAction::CreateLambda([this]() { ChangeAutoExpandMode(EAtomSoundDashboardAutoExpandOptions::Nothing); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return AutoExpandMode == EAtomSoundDashboardAutoExpandOptions::Nothing; }));
 	}
 
 #if WITH_EDITOR
@@ -593,46 +864,21 @@ namespace Atom::Insights
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
-		const auto CreateButtonContentWidget = [](const FName& InIconName = FName(), const FText& InLabel = FText::GetEmpty(), const FName& InTextStyle = TEXT("ButtonText"))
-        {
-        	TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
-
-			// Button icon (optional)
-        	if (!InIconName.IsNone())
-        	{
-				ButtonContainerWidget->AddSlot()
-	        	.AutoWidth()
-	            .VAlign(VAlign_Center)
-	            [
-	                SNew(SImage)
-	                .ColorAndOpacity(FSlateColor::UseForeground())
-	                .Image(FSlateStyle::Get().GetBrush(InIconName))
-	            ];
-        	}
-
-			// Button text (optional)
-        	if (!InLabel.IsEmpty())
-        	{
-				const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
-
-				ButtonContainerWidget->AddSlot()
-        		.VAlign(VAlign_Center)
-	            .Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
-	            .AutoWidth()
-	            [
-	                SNew(STextBlock)
-	                .TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
-	                .Justification(ETextJustify::Center)
-	                .Text(InLabel)
-	            ];
-        	}
-
-        	return SNew(SBox)
-				.HeightOverride(16.0f)
-				[
-					ButtonContainerWidget
-				];
-        };
+		const bool bIsNotFilteredMuteOrSolo = !(bIsMuteFilteredMode || bIsSoloFilteredMode);
+		TFunction<FSlateColor()> MuteColorFunc = [this]() { return bIsMuteFilteredMode ? FSlateColor(FColor::Green) : FSlateColor::UseForeground(); };
+		TFunction<FText()> MuteTextFunc = [bNotMuteSolo = bIsNotFilteredMuteOrSolo, &FilteredList = FilteredEntriesListView]()
+			{
+				return FilteredList.IsValid() && bNotMuteSolo && FilteredList->GetNumItemsSelected() > 0 ?
+					LOCTEXT("SoundDashboard_MuteButtonTextSelect", "Mute Selected") :
+					LOCTEXT("SoundDashboard_MuteButtonTextFilter", "Mute Filtered");
+			};
+		TFunction<FSlateColor()> SoloColorFunc = [this]() { return bIsSoloFilteredMode ? FSlateColor(FColor::Green) : FSlateColor::UseForeground(); };
+		TFunction<FText()> SoloTextFunc = [bNotMuteSolo = bIsNotFilteredMuteOrSolo, &FilteredList = FilteredEntriesListView]()
+			{
+				return FilteredList.IsValid() && bNotMuteSolo && FilteredList->GetNumItemsSelected() > 0 ?
+					LOCTEXT("SoundDashboard_SoloButtonTextSelect", "Solo Selected") :
+					LOCTEXT("SoundDashboard_SoloButtonTextFilter", "Solo Filtered");
+			};
 
 		return SNew(SHorizontalBox)
 			// Mute button
@@ -647,13 +893,21 @@ namespace Atom::Insights
 				{
 					if (FilteredEntriesListView.IsValid())
 					{
-						ToggleMuteSoloEntries(FilteredEntriesListView->GetSelectedItems(), EMuteSoloMode::Mute);
+						if (FilteredEntriesListView->GetNumItemsSelected() > 0 && !bIsMuteFilteredMode)
+						{
+							ToggleMuteSoloEntries(FilteredEntriesListView->GetSelectedItems(), EMuteSoloMode::Mute);
+						}
+						else
+						{
+							bIsMuteFilteredMode = !bIsMuteFilteredMode;
+							MuteSoloFilteredEntries();
+						}
 					}
 
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AtomInsights.Icon.SoundDashboard.Mute", LOCTEXT("SoundDashboard_MuteButtonText", "Mute Selected"), "SmallButtonText")
+					CreateMuteSoloSelectedButtonContent("AtomInsights.Icon.SoundDashboard.Mute", "SmallButtonText", MuteColorFunc, MuteTextFunc)
 				]
 			]
 			// Solo button
@@ -668,13 +922,21 @@ namespace Atom::Insights
 				{
 					if (FilteredEntriesListView.IsValid())
 					{
-						ToggleMuteSoloEntries(FilteredEntriesListView->GetSelectedItems(), EMuteSoloMode::Solo);
+						if (FilteredEntriesListView->GetNumItemsSelected() > 0 && !bIsSoloFilteredMode)
+						{
+							ToggleMuteSoloEntries(FilteredEntriesListView->GetSelectedItems(), EMuteSoloMode::Solo);
+						}
+						else
+						{
+							bIsSoloFilteredMode = !bIsSoloFilteredMode;
+							MuteSoloFilteredEntries();
+						}
 					}
 
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AtomInsights.Icon.SoundDashboard.Solo", LOCTEXT("SoundDashboard_SoloButtonText", "Solo Selected"), "SmallButtonText")
+					CreateMuteSoloSelectedButtonContent("AtomInsights.Icon.SoundDashboard.Solo", "SmallButtonText", SoloColorFunc, SoloTextFunc)
 				]
 			]
 			// Clear Mutes/Solos button
@@ -685,25 +947,17 @@ namespace Atom::Insights
 				SNew(SButton)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 				.ToolTipText(LOCTEXT("SoundsDashboard_ClearMutesAndSolosTooltipText", "Clears all assigned mute/solo states."))
-				.OnClicked_Lambda([]()
+				.OnClicked_Lambda([this]()
 				{
 					ClearMutesAndSolos();
+					bIsMuteFilteredMode = false;
+					bIsSoloFilteredMode = false;
 
 					return FReply::Handled();
 				})
 				[
 					CreateButtonContentWidget("AtomInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
 				]
-			]
-			// Empty Spacing
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			// Show recently stopped sounds button
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Right)
-			.AutoWidth()
-			[
-				MakeShowRecentlyStoppedSoundsWidget()
 			];
 	}
 #endif // WITH_EDITOR
@@ -723,7 +977,25 @@ namespace Atom::Insights
 				SoundCueCategoryName,
 				"AtomInsights.Icon.SoundDashboard.SoundCue",
 				FText::GetEmpty(),
-				FSlateStyle::Get().GetColor("SoundDashboard.SoundCueColor"),
+				FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.SoundCueColor"),
+				FilterCategory),
+
+				MakeShared<FSoundDashboardFilter>(
+				ESoundDashboardFilterFlags::SoundWave,
+				"SoundWave",
+				SoundWaveCategoryName,
+				"AtomInsights.Icon.SoundDashboard.SoundWave",
+				FText::GetEmpty(),
+				FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.SoundWaveColor"),
+				FilterCategory),
+
+				MakeShared<FSoundDashboardFilter>(
+				ESoundDashboardFilterFlags::ExternalSource,
+				"ExternalSource",
+				ExternalSourceCategoryName,
+				"AtomInsights.Icon.SoundDashboard.MetaSound",
+				FText::GetEmpty(),
+				FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.MetaSoundColor"),
 				FilterCategory),
 
 				MakeShared<FSoundDashboardFilter>(
@@ -732,16 +1004,7 @@ namespace Atom::Insights
 				ProceduralSourceCategoryName,
 				"AtomInsights.Icon.SoundDashboard.ProceduralSource",
 				FText::GetEmpty(),
-				FSlateStyle::Get().GetColor("SoundDashboard.ProceduralSourceColor"),
-				FilterCategory),
-
-				MakeShared<FSoundDashboardFilter>(
-				ESoundDashboardFilterFlags::SoundWave,
-				"SoundWave",
-				SoundWaveCategoryName,
-				"AtomudioInsights.Icon.SoundDashboard.SoundWave",
-				FText::GetEmpty(),
-				FSlateStyle::Get().GetColor("SoundDashboard.SoundWaveColor"),
+				FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.ProceduralSourceColor"),
 				FilterCategory),
 
 				MakeShared<FSoundDashboardFilter>(
@@ -750,18 +1013,8 @@ namespace Atom::Insights
 				PinnedCategoryName,
 				"AtomInsights.Icon.SoundDashboard.Pin",
 				FText::GetEmpty(),
-				FSlateStyle::Get().GetColor("SoundDashboard.PinnedColor"),
+				FSlateStyle::Get().GetColor("AtomInsights.SoundDashboard.PinnedColor"),
 				FilterCategory)
-
-				// @TODO UE-250399: Hide category pending to implement
-				//MakeShared<FSoundDashboardFilter>(
-				//ESoundDashboardFilterFlags::Hidden,
-				//"Hidden",
-				//HiddenCategoryName,
-				//"AtomInsights.Icon.SoundDashboard.Hide",
-				//FText::GetEmpty(),
-				//FSlateStyle::Get().GetColor("SoundDashboard.HiddenColor"),
-				//FilterCategory)
 			};
 
 			SAssignNew(SoundsFilterBar, SAudioFilterBar<ESoundDashboardFilterFlags>)
@@ -813,22 +1066,67 @@ namespace Atom::Insights
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
-		return SNew(SVerticalBox)
+#if WITH_EDITOR
+		FAtomSoundDashboardSettings::OnRequestReadSettings.Broadcast();
+#endif // WITH_EDITOR
+
+		FCriWareAtomInsightsModule& AtomInsightsModule = FCriWareAtomInsightsModule::GetChecked();
+		AtomInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged);
+
+		const TSharedRef<SWidget> SoundDashboardWidget = SNew(SVerticalBox)
 #if WITH_EDITOR
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.HAlign(HAlign_Fill)
 			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 			[
-				MakeMuteSoloWidget()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeMuteSoloWidget()
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeShowPlotWidget()
+				]
+				
+				// Empty Spacing
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				// Settings button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					MakeSettingsButtonWidget()
+				]
 			]
 #else
 			+ SVerticalBox::Slot()
 			.AutoHeight()
-			.HAlign(HAlign_Right)
+			.HAlign(HAlign_Fill)
 			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 			[
-				MakeShowRecentlyStoppedSoundsWidget()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				[
+					MakeShowPlotWidget()
+				]
+				// Empty Spacing
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				// Settings button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					MakeSettingsButtonWidget()
+				]
 			]
 #endif // WITH_EDITOR
 			+ SVerticalBox::Slot()
@@ -836,6 +1134,21 @@ namespace Atom::Insights
 			[
 				FTraceTreeDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs)
 			];
+
+		if (HeaderRowWidget.IsValid())
+		{
+			const FAtomSoundDashboardVisibleColumns VisibleColumns = InitVisibleColumnSettings.IsSet() ? InitVisibleColumnSettings.GetValue() : FAtomSoundDashboardVisibleColumns();
+			VisibleColumnsSettingsMenu = MakeShared<FVisibleColumnsSettingsMenu<FAtomSoundDashboardVisibleColumns>>(HeaderRowWidget.ToSharedRef(), VisibleColumns);
+
+			VisibleColumnsSettingsMenu->OnVisibleColumnsSettingsUpdated.AddSPLambda(this, []()
+			{
+#if WITH_EDITOR
+				FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
+			});
+		}
+
+		return SoundDashboardWidget->AsShared();
 	}
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::GenerateWidgetForRootColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, const FText& InValueText)
@@ -844,37 +1157,15 @@ namespace Atom::Insights
 
 		const FColumnData& ColumnData = GetColumns()[InColumn];
 
-		if (InColumn == "Name")
+		if (InColumn == NameColumnName)
 		{
-			const FName IconName = ColumnData.GetIconName ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
-
-			// Custom color for root item icons
-			const auto GetIconColor = [](const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
-			{
-				const FSoundDashboardEntry& SoundDashboardEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InEntry);
-
-				switch (SoundDashboardEntry.EntryType)
-				{
-
-				case ESoundDashboardEntryType::SoundCue:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundCueColor"));
-
-				case ESoundDashboardEntryType::ProceduralSource:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.ProceduralSourceColor"));
-
-				case ESoundDashboardEntryType::SoundWave:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundWaveColor"));
-
-				case ESoundDashboardEntryType::Pinned:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.PinnedColor"));
-
-				case ESoundDashboardEntryType::None:
-				default:
-					return FSlateColor(FColor::White);
-				}
-			};
+			const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
 			return SNew(SHorizontalBox)
+				.Visibility_Lambda([InRowWidget]()
+				{
+					return InRowWidget->GetVisibility();
+				})
 				// Tree expander arrow
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -887,7 +1178,12 @@ namespace Atom::Insights
 				.AutoWidth()
 				[
 					IconName != NAME_None 
-						? SNew(SImage).ColorAndOpacity(GetIconColor(InRowData)).Image(FSlateStyle::Get().GetBrush(IconName)) 
+						? SNew(SImage)
+						.ColorAndOpacity_Lambda([InRowData]() 
+						{
+							return GetIconColor(InRowData);
+						})
+						.Image(FSlateStyle::Get().GetBrush(IconName)) 
 						: SNullWidget::NullWidget
 				]
 				// Text
@@ -896,7 +1192,11 @@ namespace Atom::Insights
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Font(FCoreStyle::Get().GetFontStyle("BoldFont"))
+					.Font_Lambda([this, InRowData]()
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InRowData);
+						return SoundDashboardEntry.bIsCategory ? FCoreStyle::Get().GetFontStyle("BoldFont") : FCoreStyle::Get().GetFontStyle("NormalFont");
+					})
 					.Text(InValueText)
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
@@ -910,6 +1210,12 @@ namespace Atom::Insights
 					.Text_Lambda([this, InRowData]()
 					{
 						const uint32 TotalNumChildren = CountNumChildren(*InRowData, bShowRecentlyStoppedSounds);
+
+						if (TreeViewingMode != EAtomSoundDashboardTreeViewingOptions::FullTree && TotalNumChildren == 0)
+						{
+							return FText::GetEmpty();
+						}
+
 						return FText::FromString("(" + FString::FromInt(TotalNumChildren) + ")");
 					})
 				];
@@ -923,42 +1229,14 @@ namespace Atom::Insights
 		return FilteredEntriesListView.IsValid() && FilteredEntriesListView->GetRootItems().Contains(InEntry);
 	}
 
-	bool FSoundDashboardViewFactory::EntryCanHaveChildren(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const
-	{
-		using namespace FSoundDashboardViewFactoryPrivate;
-
-		const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InEntry);
-
-		const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue;
-
-		return IsCategoryItem(*InEntry) || bIsSoundCueType;
-	}
-
-
-	bool FSoundDashboardViewFactory::IsDescendant(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry, const TSharedPtr<IDashboardDataTreeViewEntry>& InChildCandidate) const
-	{
-		if (InEntry.IsValid() && EntryCanHaveChildren(InEntry.ToSharedRef()))
-		{
-			for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : InEntry->Children)
-			{
-				if (ChildEntry == InChildCandidate || IsDescendant(ChildEntry, InChildCandidate))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
 	TSharedRef<SWidget> FSoundDashboardViewFactory::GenerateWidgetForColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn)
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
 		const FColumnData& ColumnData = GetColumns()[InColumn];
 
-		const FText ValueText  = ColumnData.GetDisplayValue ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
-		const FName& ValueIcon = ColumnData.GetIconName ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
+		const FText ValueText  = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
+		const FName& ValueIcon = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
 		if (ValueText.IsEmpty() && ValueIcon.IsNone())
 		{
@@ -966,32 +1244,55 @@ namespace Atom::Insights
 		}
 
 #if WITH_EDITOR
-		if (InColumn == "Mute")
+		if (InColumn == MuteColumnName)
 		{
-			return CreateMuteSoloButton(InRowData, InColumn, 
+			return CreateMuteSoloButton(InRowWidget, InRowData, InColumn,
 				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries)
 				{
 					ToggleMuteSoloEntries(InEntries, EMuteSoloMode::Mute);
 				},
 				[](const IDashboardDataTreeViewEntry& InEntry, const bool bInCheckChildren)
 				{
-					return IsMuteSolo(InEntry, bInCheckChildren, EMuteSoloMode::Mute);
+					FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get();
+#if ENABLE_ATOM_DEBUG
+					return AtomRuntimeManager ? IsMuteSolo(AtomRuntimeManager->GetDebugger(), InEntry, bInCheckChildren, EMuteSoloMode::Mute) : false;
+#else
+					return false;
+#endif // ENABLE_ATOM_DEBUG
 				});
 		}
-		else if (InColumn == "Solo")
+		else if (InColumn == SoloColumnName)
 		{
-			return CreateMuteSoloButton(InRowData, InColumn, 
+			return CreateMuteSoloButton(InRowWidget, InRowData, InColumn,
 				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries)
 				{
 					ToggleMuteSoloEntries(InEntries, EMuteSoloMode::Solo);
 				}, 
 				[](const IDashboardDataTreeViewEntry& InEntry, const bool bInCheckChildren)
 				{
-					return IsMuteSolo(InEntry, bInCheckChildren, EMuteSoloMode::Solo);
+					FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get();
+#if ENABLE_ATOM_DEBUG
+					return AtomRuntimeManager ? IsMuteSolo(AtomRuntimeManager->GetDebugger(), InEntry, bInCheckChildren, EMuteSoloMode::Solo) : false;
+#else
+					return false;
+#endif // ENABLE_ATOM_DEBUG
 				});
 		}
 		else
 #endif // WITH_EDITOR
+		if (InColumn == PlotColumnName)
+		{
+			return CreateShowPlotColumnButton(InRowWidget, InRowData, InColumn,
+				[this](const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bActivatePlot)
+				{
+					ToggleShowPlotEntries(InEntries, bActivatePlot);
+				},
+				[](const IDashboardDataTreeViewEntry& InEntry)
+				{
+					return CastEntry(InEntry).bIsPlotActive;
+				});
+		}
+		else if (InColumn == NameColumnName)
 		{
 			if (IsRootItem(InRowData))
 			{
@@ -999,60 +1300,46 @@ namespace Atom::Insights
 			}
 
 			return SNew(SHorizontalBox)
-				// Tree expander arrow (only for Name column)
+				.Visibility_Lambda([InRowWidget]()
+				{
+					return InRowWidget->GetVisibility();
+				})
+				// Tree expander arrow
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
-					InColumn == "Name" ? SNew(SExpanderArrow, InRowWidget) : SNullWidget::NullWidget
+					SNew(SExpanderArrow, InRowWidget)
 				]
-				// Icon (optional)
+				// Icon
 				+ SHorizontalBox::Slot()
 				.Padding(2.0f, 2.0f, 2.0f, 2.0f)
 				.AutoWidth()
 				[
 					SNew(SImage)
-					.Image_Lambda([this, InRowData, InColumn]()
+					.ColorAndOpacity_Lambda([this, InRowData]()
 					{
-						const FColumnData& ColumnData = GetColumns()[InColumn];
-						const FName IconName = ColumnData.GetIconName ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
-						
-						return IconName != NAME_None ? FSlateStyle::Get().GetBrush(IconName) : nullptr;
+						if (IsRootItem(InRowData))
+						{
+							return GetIconColor(InRowData);
+						}
+						return FSlateColor(FColor::White);
 					})
-					.ColorAndOpacity_Lambda([this, InRowData, InColumn]()
-					{
-						const FColumnData& ColumnData = GetColumns()[InColumn];
-						const FSlateColor TextColor = ColumnData.GetTextColorValue ? ColumnData.GetTextColorValue(InRowData.Get()) : FSlateColor::UseForeground();
-						
-						return TextColor;
-					})
+					.Image(FSlateStyle::Get().GetBrush(ColumnData.GetIconName(InRowData.Get())))
 				]
-				// Text (optional)
+				// Text
 				+ SHorizontalBox::Slot()
 				.Padding(10.0f, 2.0f, 2.0f, 2.0f)
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Text_Lambda([this, InRowData, InColumn]()
-					{
-						const FColumnData& ColumnData = GetColumns()[InColumn];
-						const FText ValueText = ColumnData.GetDisplayValue ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
-
-						return ValueText;
-					})
-					.ColorAndOpacity_Lambda([this, InRowData, InColumn]()
-					{
-						const FColumnData& ColumnData = GetColumns()[InColumn];
-						const FSlateColor TextColor = ColumnData.GetTextColorValue ? ColumnData.GetTextColorValue(InRowData.Get()) : FSlateColor::UseForeground();
-
-						return TextColor;
-					})
+					.Text(ValueText)
 				]
 				// Number of children text (if it is not leaf item)
 				+ SHorizontalBox::Slot()
 				.Padding(6.0f, 2.0f, 0.0f, 2.0f)
 				.AutoWidth()
 				[
-					InColumn == "Name" && !InRowData->Children.IsEmpty()
+					!InRowData->Children.IsEmpty()
 						? SNew(STextBlock)
 						  .ColorAndOpacity(FSlateColor(FColor::White.WithAlpha(128)))
 						  .Text_Lambda([this, InRowData]()
@@ -1063,39 +1350,91 @@ namespace Atom::Insights
 						: SNullWidget::NullWidget
 				];
 		}
+		else
+		{
+			if (IsRootItem(InRowData) && TreeViewingMode == EAtomSoundDashboardTreeViewingOptions::FullTree)
+			{
+				return SNullWidget::NullWidget;
+			}
+
+			return SNew(SHorizontalBox)
+				.Visibility_Lambda([InRowWidget]()
+				{
+					return InRowWidget->GetVisibility();
+				})
+				// Text
+				+ SHorizontalBox::Slot()
+				.Padding(10.0f, 2.0f, 2.0f, 2.0f)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text_Lambda([InRowData, ColumnData]()
+					{
+						return ColumnData.GetDisplayValue(InRowData.Get());
+					})
+				];
+		}
 	}
 
 	TSharedRef<ITableRow> FSoundDashboardViewFactory::OnGenerateRow(TSharedPtr<IDashboardDataTreeViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
+		const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(*Item);
+
+#if WITH_EDITOR
+		if (bIsMuteFilteredMode || bIsSoloFilteredMode)
+		{
+			MuteSoloFilteredEntries();
+		}
+#endif //WITH_EDITOR
+
 		return SNew(SRowWidget, OwnerTable, Item, AsShared())
+			.RenderOpacity_Lambda([Item]
+			{
+				const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(*Item);
+				return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT && !SoundDashboardEntry.bForceKeepEntryAlive ? 1.0f : 0.25f;
+			})
 			.Visibility_Lambda([this, Item]()
 			{
 				const FSoundDashboardEntry& SoundEntry = CastEntry(*Item);
+
+				if (TreeViewingMode != EAtomSoundDashboardTreeViewingOptions::FullTree && SoundEntry.bIsCategory && SoundEntry.EntryType != ESoundDashboardEntryType::Pinned)
+				{
+					return EVisibility::Collapsed;
+				}
 
 				if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::PinnedCopy)
 				{
 					if (!bIsPinnedCategoryFilterEnabled || (SoundEntry.bIsCategory && CountNumChildren(*Item, bShowRecentlyStoppedSounds, true /*bIncludeTimingOutSounds*/) == 0))
 					{
-						return EVisibility::Hidden;
+						return EVisibility::Collapsed;
 					}
 				}
 
 				const int32 NumUnpinnedChildren = GetNumChildrenWithoutPinEntryType(*Item, FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry, bShowRecentlyStoppedSounds);
 
 				const bool bRowShouldBeVisible = SoundEntry.bIsVisible 
-												&& (bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT)
+												&& ((bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT) || SoundEntry.bForceKeepEntryAlive)
 												&& SoundEntry.PinnedEntryType != FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry 
 												&& (!IsCategoryItem(*Item) || (NumUnpinnedChildren > 0));
 
-				return bRowShouldBeVisible ? EVisibility::Visible : EVisibility::Hidden;
+				return bRowShouldBeVisible ? EVisibility::Visible : EVisibility::Collapsed;
 			});
 	}
 
 	void FSoundDashboardViewFactory::ProcessEntries(FTraceTreeDashboardViewFactory::EProcessReason InReason)
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (bTreeViewModeChanged)
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+			{
+				FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+				RefreshInitExpandStateRecursive(SoundEntry);
+			}
+		}
 
 		// Filter by category
 		FTraceTreeDashboardViewFactory::FilterEntries<FSoundTraceProvider>([this](IDashboardDataTreeViewEntry& InEntry)
@@ -1113,11 +1452,14 @@ namespace Atom::Insights
 				case ESoundDashboardEntryType::SoundCue:
 					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundCue);
 					break;
-				case ESoundDashboardEntryType::ProceduralSource:
-					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::ProceduralSource);
-					break;
 				case ESoundDashboardEntryType::SoundWave:
 					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundWave);
+					break;
+				case ESoundDashboardEntryType::ExternalSource:
+					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::ExternalSource);
+					break;
+				case ESoundDashboardEntryType::ProceduralSource:
+					bEntryTypePassesFilter = EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::ProceduralSource);
 					break;
 				default:
 					break;
@@ -1125,11 +1467,124 @@ namespace Atom::Insights
 
 			if (!bEntryTypePassesFilter)
 			{
-				CacheInitExpandStateRecursive(SoundCategoryEntry);
+				RefreshInitExpandStateRecursive(SoundCategoryEntry);
 			}
 
 			return bEntryTypePassesFilter;
 		});
+
+		if (InReason == FTraceTreeDashboardViewFactory::EProcessReason::EntriesUpdated)
+		{
+#if WITH_EDITOR
+			const FCriWareAtomInsightsModule& AtomInsightsModule = FCriWareAtomInsightsModule::GetChecked();
+			if (AtomInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::Latest)
+			{
+				return;
+			}
+#endif // WITH_EDITOR
+
+			ProcessPlotData();
+		}
+	}
+
+	void FSoundDashboardViewFactory::ChangeTreeViewingMode(const EAtomSoundDashboardTreeViewingOptions SelectedMode, const bool bUpdateEditorSettings /*= true*/)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (TreeViewingMode == SelectedMode)
+		{
+			return;
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+			RefreshInitExpandStateRecursive(SoundEntry);
+		}
+
+		TreeViewingMode = SelectedMode;
+		UpdateFilterReason = EProcessReason::FilterUpdated;
+		ClearSelection();
+
+		bTreeViewModeChanged = true;
+
+#if WITH_EDITOR
+		if (bUpdateEditorSettings)
+		{
+			FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+		}
+#endif
+	}
+
+	void FSoundDashboardViewFactory::BuildViewOptionsMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		const FSoundDashboardCommands& Commands = FSoundDashboardCommands::Get();
+
+		MenuBuilder.AddMenuEntry(Commands.GetViewFullTreeCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetViewActiveSoundsCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetViewFlatList());
+	}
+
+	void FSoundDashboardViewFactory::ChangeAutoExpandMode(const EAtomSoundDashboardAutoExpandOptions SelectedMode, const bool bUpdateEditorSettings /*= true*/)
+	{
+		if (AutoExpandMode == SelectedMode)
+		{
+			return;
+		}
+
+		AutoExpandMode = SelectedMode;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			RefreshExpansionChecks(Entry);
+		}
+
+#if WITH_EDITOR
+		if (bUpdateEditorSettings)
+		{
+			FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+		}
+#endif
+	}
+
+	void FSoundDashboardViewFactory::RefreshExpansionChecks(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+		SoundEntry.bHasSetInitExpansion = false;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+		{
+			RefreshExpansionChecks(Child);
+		}
+	}
+
+	void FSoundDashboardViewFactory::BuildAutoExpandMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		const FSoundDashboardCommands& Commands = FSoundDashboardCommands::Get();
+
+		MenuBuilder.AddMenuEntry(Commands.GetAutoExpandCategoriesCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetAutoExpandEverythingCommand());
+		MenuBuilder.AddMenuEntry(Commands.GetAutoExpandNothingCommand());
+	}
+
+	void FSoundDashboardViewFactory::BuildVisibleColumnsMenuContent(FMenuBuilder& MenuBuilder)
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->BuildVisibleColumnsMenuContent(MenuBuilder);
+		}
+	}
+
+	void FSoundDashboardViewFactory::FilterText()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
 
 		// Filter by text
 		const FString FilterString = GetSearchFilterText().ToString();
@@ -1144,20 +1599,34 @@ namespace Atom::Insights
 
 			ResetVisibility(*CategoryEntry);
 
-			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : CategoryEntry->Children)
+			if (TreeViewingMode == EAtomSoundDashboardTreeViewingOptions::FullTree)
 			{
-				if (Entry.IsValid() && bFilterHasText)
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : CategoryEntry->Children)
 				{
-					SetFilteredVisibility(*Entry, FilterString);
+					if (Entry.IsValid() && bFilterHasText)
+					{
+						SetFilteredVisibility(*Entry, FilterString);
+					}
 				}
 			}
+			else if (bFilterHasText)
+			{
+				SetFilteredVisibility(*CategoryEntry, FilterString);
+			}
 		}
+
+#if WITH_EDITOR
+		if (bIsMuteFilteredMode || bIsSoloFilteredMode)
+		{
+			ClearMutesAndSolos();
+			MuteSoloFilteredEntries();
+		}
+#endif // WITH_EDITOR
 	}
 
 	TSharedPtr<SWidget> FSoundDashboardViewFactory::OnConstructContextMenu()
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
-
 
 		const FSoundDashboardCommands& Commands = FSoundDashboardCommands::Get();
 
@@ -1173,10 +1642,8 @@ namespace Atom::Insights
 				TAttribute<FText>(),
 				TAttribute<FText>(),
 				FSlateStyle::Get().CreateIcon("AtomInsights.Icon.SoundDashboard.Pin"),
-				NAME_None
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 6
-				,TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Visible : EVisibility::Collapsed; })
-#endif
+				NAME_None,
+				TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Visible : EVisibility::Collapsed; })
 			);
 			
 			MenuBuilder.AddMenuEntry(
@@ -1185,24 +1652,42 @@ namespace Atom::Insights
 				TAttribute<FText>(),
 				TAttribute<FText>(),
 				FSlateStyle::Get().CreateIcon("AtomInsights.Icon.SoundDashboard.Pin"),
-				NAME_None
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 6
-				, TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Collapsed : EVisibility::Visible; })
-#endif
+				NAME_None,
+				TAttribute<EVisibility>::CreateLambda([this]() { return SelectionIncludesUnpinnedItem() ? EVisibility::Collapsed : EVisibility::Visible; })
 			);
 
 #if WITH_EDITOR
 			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AtomInsights.Icon.SoundDashboard.Browse"));
 			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(),   NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AtomInsights.Icon.SoundDashboard.Edit"));
 #endif // WITH_EDITOR
-
-			// @TODO UE-250399: Hide category pending to implement
-			//MenuBuilder.AddMenuEntry(Commands.GetHideCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AtomInsights.Icon.SoundDashboard.Hide"));
 		}
 
 		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
+	}
+
+	void FSoundDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataTreeViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
+	{
+		if (!FilteredEntriesListView.IsValid())
+		{
+			return;
+		}
+
+		OnUpdatePlotSelection.Broadcast(FilteredEntriesListView->GetSelectedItems());
+
+#if WITH_EDITOR
+		Atom::Insights::FAtomInsightsDetailsSelectionManager& SelectionManager = ICriWareAtomInsightsModule::GetChecked().GetDetailsSelectionManager();
+		const TArray<TObjectPtr<UObject>> Assets = GetSelectedEditableAssets();
+		if (Assets.Num() > 0)
+		{
+			SelectionManager.SetSelectedAsset(Assets[0]);
+		}
+		else if (SelectInfo != ESelectInfo::Type::Direct)
+		{
+			SelectionManager.ClearSelection();
+		}
+#endif // WITH_EDITOR
 	}
 
 	FReply FSoundDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const
@@ -1212,101 +1697,217 @@ namespace Atom::Insights
 
 	const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData>& FSoundDashboardViewFactory::GetHeaderRowColumns() const
 	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		FAtomSoundDashboardVisibleColumns VisibleColumns = InitVisibleColumnSettings.IsSet() ? InitVisibleColumnSettings.GetValue() : FAtomSoundDashboardVisibleColumns();
+
 		static const TMap<FName, FTraceTreeDashboardViewFactory::FHeaderRowColumnData> HeaderRowColumnData =
 		{
 #if WITH_EDITOR
 			{
-				"Mute",
+				MuteColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_MuteColumnDisplayName", "Mute"),
-					.IconName         = "AtomInsights.Icon.SoundDashboard.Mute",
+					.DisplayName	  = MuteColumnDisplayName,
+					.IconName		  = "AtomInsights.Icon.SoundDashboard.Mute",
+					.TooltipText	  = MuteColumnTooltip,
 					.bShowDisplayName = false,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(MuteColumnName),
 					.FillWidth        = 0.05f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
 			{
-				"Solo",
+				SoloColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_SoloColumnDisplayName", "Solo"),
+					.DisplayName      = SoloColumnDisplayName,
 					.IconName         = "AtomInsights.Icon.SoundDashboard.Solo",
+					.TooltipText	  = SoloColumnTooltip,
 					.bShowDisplayName = false,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(SoloColumnName),
 					.FillWidth        = 0.05f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
 #endif
 			{
-				"Name",
+				PlotColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_NameColumnDisplayName", "Name"),
+					.DisplayName	  = PlotColumnDisplayName,
+					.IconName		  = "AtomInsights.Icon.SoundDashboard.Plots",
+					.TooltipText	  = PlotColumnTooltip,
+					.bShowDisplayName = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(PlotColumnName),
+					.FillWidth		  = 0.05f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Center
+				}
+			},
+			{
+				NameColumnName,
+				{
+					.DisplayName      = NameColumnDisplayName,
 					.IconName         = NAME_None,
+					.TooltipText	  = NameColumnTooltip,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(NameColumnName),
 					.FillWidth        = 0.5f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Priority",
+				PlayOrderColumnName,
 				{
-					.DisplayName	  = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority"),
+					.DisplayName	  = PlayOrderColumnDisplayName,
 					.IconName		  = NAME_None,
+					.TooltipText	  = PlayOrderColumnTooltip,
 					.bShowDisplayName = true,
-					.bDefaultHidden	  = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(PlayOrderColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				PriorityColumnName,
+				{
+					.DisplayName	  = PriorityColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = PriorityColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden	  = !VisibleColumns.GetIsVisible(PriorityColumnName),
 					.FillWidth		  = 0.08f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Distance",
+				DistanceColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_DistanceColumnDisplayName", "Distance"),
+					.DisplayName      = DistanceColumnDisplayName,
 					.IconName         = NAME_None,
+					.TooltipText	  = DistanceColumnTooltip,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(DistanceColumnName),
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Amplitude",
+				DistanceAttenuationColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_AmplitudeColumnDisplayName", "Amp (Peak)"),
-					.IconName         = NAME_None,
+					.DisplayName	  = DistanceAttenuationColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = DistanceAttenuationColumnTooltip,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(DistanceAttenuationColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				AmplitudeColumnName,
+				{
+					.DisplayName      = AmplitudeColumnDisplayName,
+					.IconName         = NAME_None,
+					.TooltipText	  = AmplitudeColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(AmplitudeColumnName),
 					.FillWidth        = 0.12f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Volume",
+				VolumeColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_VolumeColumnDisplayName", "Volume"),
+					.DisplayName      = VolumeColumnDisplayName,
 					.IconName         = NAME_None,
+					.TooltipText	  = VolumeColumnTooltip,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(VolumeColumnName),
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
-				"Pitch",
+				LPFFreqColumnName,
 				{
-					.DisplayName      = LOCTEXT("SoundDashboard_PitchColumnDisplayName", "Pitch"),
-					.IconName         = NAME_None,
+					.DisplayName	  = LPFFreqColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = LPFFreqColumnTooltip,
 					.bShowDisplayName = true,
-					.bDefaultHidden   = false,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(LPFFreqColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				HPFFreqColumnName,
+				{
+					.DisplayName	  = HPFFreqColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = HPFFreqColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(HPFFreqColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				PitchColumnName,
+				{
+					.DisplayName      = PitchColumnDisplayName,
+					.IconName         = NAME_None,
+					.TooltipText	  = PitchColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(PitchColumnName),
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				RelativeRenderCostColumnName,
+				{
+					.DisplayName	  = RelativeRenderCostColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = RelativeRenderCostColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(RelativeRenderCostColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				ActorLabelColumnName,
+				{
+					.DisplayName	  = ActorLabelColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = ActorLabelColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(ActorLabelColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
+				CategoryColumnName,
+				{
+					.DisplayName	  = CategoryColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = CategoryColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(CategoryColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			}
 		};
 
 		return HeaderRowColumnData;
+	}
+
+	void FSoundDashboardViewFactory::OnHiddenColumnsListChanged()
+	{
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->OnHiddenColumnsListChanged();
+		}
 	}
 
 	const TMap<FName, FTraceTreeDashboardViewFactory::FColumnData>& FSoundDashboardViewFactory::GetColumns() const
@@ -1317,18 +1918,18 @@ namespace Atom::Insights
 		{
 #if WITH_EDITOR
 			{
-				"Mute",
+				MuteColumnName,
 				{
-					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
+					.GetIconName = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						return "AtomInsights.Icon.SoundDashboard.Mute";
 					}
 				}
 			},
 			{
-				"Solo",
+				SoloColumnName,
 				{
-					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
+					.GetIconName = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						return "AtomInsights.Icon.SoundDashboard.Solo";
 					}
@@ -1336,7 +1937,16 @@ namespace Atom::Insights
 			},
 #endif
 			{
-				"Name",
+				PlotColumnName,
+				{
+					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData)
+					{
+						return "AtomInsights.Icon.SoundDashboard.Plots";
+					}
+				}
+			},
+			{
+				NameColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
@@ -1344,7 +1954,7 @@ namespace Atom::Insights
 
 						return SoundDashboardEntry.GetDisplayName();
 					},
-					.GetIconName = [this](const IDashboardDataTreeViewEntry& InData) -> FName
+					.GetIconName = [](const IDashboardDataTreeViewEntry& InData) -> FName
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
 
@@ -1352,10 +1962,12 @@ namespace Atom::Insights
 						{
 							case ESoundDashboardEntryType::SoundCue:
 								return FName("AtomInsights.Icon.SoundDashboard.SoundCue");
-							case ESoundDashboardEntryType::ProceduralSource:
-								return FName("AtomInsights.Icon.SoundDashboard.ProceduralSource");
 							case ESoundDashboardEntryType::SoundWave:
 								return FName("AtomInsights.Icon.SoundDashboard.SoundWave");
+							case ESoundDashboardEntryType::ExternalSource:
+								return FName("AtomInsights.Icon.SoundDashboard.MetaSound");
+							case ESoundDashboardEntryType::ProceduralSource:
+								return FName("AtomInsights.Icon.SoundDashboard.ProceduralSource");
 							case ESoundDashboardEntryType::Pinned:
 								return FName("AtomInsights.Icon.SoundDashboard.Pin");
 							case ESoundDashboardEntryType::None:
@@ -1364,134 +1976,194 @@ namespace Atom::Insights
 						}
 
 						return NAME_None;
-					},
-					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
-					{
-						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
-																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
 					}
 				}
 			},
 			{
-				"Priority",
+				PlayOrderColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
-							return FText();
+							return FText::GetEmpty();
 						}
 
-						const ::Audio::TCircularAudioBuffer<FDataPoint>& PriorityDataPoints = SoundDashboardEntry.PriorityDataPoints;
-						const float PriorityValue = GetLastEntryArrayValue(PriorityDataPoints);
+						if (SoundDashboardEntry.PlaybackInstancePlayOrder == INDEX_NONE)
+						{
+							return FText::AsNumber(SoundDashboardEntry.ActiveSoundPlayOrder);
+						}
+
+						return FText::Format(LOCTEXT("AtomDashboard_Sounds_PlaybackInstancePlayOrderFormat", "{0}, {1}"), SoundDashboardEntry.ActiveSoundPlayOrder, SoundDashboardEntry.PlaybackInstancePlayOrder);
+					}
+				}
+			},
+			{
+				PriorityColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						const float PriorityValue = SoundDashboardEntry.PriorityDataPoint;
 
 						// Max priority as defined in SoundWave.cpp
-						static constexpr float VolumeWeightedMaxPriority = TNumericLimits<float>::Max() / MAX_VOLUME;
+						static constexpr float VolumeWeightedMaxPriority = TNumericLimits<float>::Max() / ATOM_MAX_VOLUME;
 
-						if (PriorityValue >= VolumeWeightedMaxPriority)
-						{
-							return LOCTEXT("AtomDashboard_Sounds_Max", "MAX");
-						}
-						else
-						{
-							return FText::AsNumber(GetLastEntryArrayValue(PriorityDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
-						}
-					},
-					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
-					{
-						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
-																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
+						return PriorityValue >= VolumeWeightedMaxPriority 
+							? LOCTEXT("AtomDashboard_Sounds_Max", "MAX") 
+							: FText::AsNumber(PriorityValue, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},
 			{
-				"Distance",
+				DistanceColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
-							return FText();
+							return FText::GetEmpty();
 						}
 
-						const ::Audio::TCircularAudioBuffer<FDataPoint>& DistanceDataPoints = SoundDashboardEntry.DistanceDataPoints;
-						return FText::AsNumber(GetLastEntryArrayValue(DistanceDataPoints), FSlateStyle::Get().GetDefaultFloatFormat());
-					},
-					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
-					{
-						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
-																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
+						return FText::AsNumber(SoundDashboardEntry.DistanceDataPoint, FSlateStyle::Get().GetDefaultFloatFormat());
 					}
 				}
 			},
 			{
-				"Amplitude",
+				DistanceAttenuationColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
-							return FText();
+							return FText::GetEmpty();
 						}
 
-						const ::Audio::TCircularAudioBuffer<FDataPoint>& AmplitudeDataPoints = SoundDashboardEntry.AmplitudeDataPoints;
-						return FText::AsNumber(GetLastEntryArrayValue(AmplitudeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
-					},
-					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
-					{
-						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
-																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
+						return FText::AsNumber(SoundDashboardEntry.DistanceAttenuationDataPoint, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},
 			{
-				"Volume",
+				AmplitudeColumnName,
 				{
-					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					.GetDisplayValue = [this](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
-							return FText();
+							return FText::GetEmpty();
 						}
 
-						const ::Audio::TCircularAudioBuffer<FDataPoint>& VolumeDataPoints = SoundDashboardEntry.VolumeDataPoints;
-						return FText::AsNumber(GetLastEntryArrayValue(VolumeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
-					},
-					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
-					{
-						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
-																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
+						const float AmplitudeValue = SoundDashboardEntry.AmplitudeDataPoint;
+
+						return bDisplayAmpPeakInDb 
+							? AtomInsightsUtils::ConvertToDecibelsText(AmplitudeValue) 
+							: FText::AsNumber(AmplitudeValue, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},
 			{
-				"Pitch",
+				VolumeColumnName,
 				{
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
-							return FText();
+							return FText::GetEmpty();
 						}
 
-						const ::Audio::TCircularAudioBuffer<FDataPoint>& PitchDataPoints = SoundDashboardEntry.PitchDataPoints;
-						return FText::AsNumber(GetLastEntryArrayValue(PitchDataPoints), FSlateStyle::Get().GetPitchFloatFormat());
-					},
-					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
+						return FText::AsNumber(SoundDashboardEntry.VolumeDataPoint, FSlateStyle::Get().GetLinearVolumeFloatFormat());
+					}
+				}
+			},
+			{
+				LPFFreqColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
-																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(SoundDashboardEntry.LPFFreqDataPoint, FSlateStyle::Get().GetFreqFloatFormat());
+					}
+				}
+			},
+			{
+				HPFFreqColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(SoundDashboardEntry.HPFFreqDataPoint, FSlateStyle::Get().GetFreqFloatFormat());
+					}
+				}
+			},
+			{
+				PitchColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(SoundDashboardEntry.PitchDataPoint, FSlateStyle::Get().GetPitchFloatFormat());
+					}
+				}
+			},
+			{
+				RelativeRenderCostColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(SoundDashboardEntry.RelativeRenderCostDataPoint, FSlateStyle::Get().GetRelativeRenderCostFormat());
+					}
+				}
+			},
+			{
+				ActorLabelColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+
+						return SoundDashboardEntry.ActorLabel;
+					}
+				}
+			},
+			{
+				CategoryColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+
+						return SoundDashboardEntry.CategoryName;
 					}
 				}
 			}
@@ -1504,11 +2176,18 @@ namespace Atom::Insights
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
+		FilterText();
+
 		UpdatePinnedSection();
 
 		auto SortByPlayOrder = [](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			return First.PlayOrder < Second.PlayOrder;
+			if (First.ActiveSoundPlayOrder == Second.ActiveSoundPlayOrder)
+			{
+				return First.PlaybackInstancePlayOrder < Second.PlaybackInstancePlayOrder;
+			}
+
+			return First.ActiveSoundPlayOrder < Second.ActiveSoundPlayOrder;
 		};
 		
 		auto SortByName = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
@@ -1524,7 +2203,7 @@ namespace Atom::Insights
 
 		auto SortByPriority = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.PriorityDataPoints) - GetLastEntryArrayValue(Second.PriorityDataPoints);
+			const float ComparisonDiff = First.PriorityDataPoint - Second.PriorityDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -1535,7 +2214,40 @@ namespace Atom::Insights
 
 		auto SortByDistance = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.DistanceDataPoints) - GetLastEntryArrayValue(Second.DistanceDataPoints);
+			const float ComparisonDiff = First.DistanceDataPoint- Second.DistanceDataPoint;
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
+		auto SortByDistanceAttenuation = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const float ComparisonDiff = First.DistanceAttenuationDataPoint - Second.DistanceAttenuationDataPoint;
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
+		auto SortByLPFFreq = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const float ComparisonDiff = First.LPFFreqDataPoint - Second.LPFFreqDataPoint;
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
+		auto SortByHPFFreq = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const float ComparisonDiff = First.HPFFreqDataPoint - Second.HPFFreqDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -1546,7 +2258,7 @@ namespace Atom::Insights
 
 		auto SortByAmplitude = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.AmplitudeDataPoints) - GetLastEntryArrayValue(Second.AmplitudeDataPoints);
+			const float ComparisonDiff = First.AmplitudeDataPoint - Second.AmplitudeDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -1557,7 +2269,7 @@ namespace Atom::Insights
 
 		auto SortByVolume = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.VolumeDataPoints) - GetLastEntryArrayValue(Second.VolumeDataPoints);
+			const float ComparisonDiff = First.VolumeDataPoint - Second.VolumeDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -1568,7 +2280,7 @@ namespace Atom::Insights
 
 		auto SortByPitch = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.PitchDataPoints) - GetLastEntryArrayValue(Second.PitchDataPoints);
+			const float ComparisonDiff = First.PitchDataPoint - Second.PitchDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -1577,29 +2289,90 @@ namespace Atom::Insights
 			return ComparisonDiff < 0.0f;
 		};
 
-		if (SortByColumn == "Name")
+		auto SortByRelativeRenderCost = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			SortByPredicate(SortByName, false/* bSortByChildren*/);
+			const float ComparisonDiff = First.RelativeRenderCostDataPoint - Second.RelativeRenderCostDataPoint;
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
+		auto SortByActor = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const int32 Comparison = First.ActorLabel.CompareToCaseIgnored(Second.ActorLabel);
+			if (Comparison == 0)
+			{
+				return SortByPlayOrder(First, Second);
+			}
+			
+			return Comparison < 0;
+		};
+
+		auto SortByCategory = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const int32 Comparison = First.CategoryName.CompareToCaseIgnored(Second.CategoryName);
+			if (Comparison == 0)
+			{
+				return SortByPlayOrder(First, Second);
+			}
+			
+			return Comparison < 0;
+		};
+
+		if (SortByColumn == NameColumnName)
+		{
+			SortByPredicate(SortByName);
 		}
-		else if (SortByColumn == "Priority")
+		else if (SortByColumn == PlayOrderColumnName)
+		{
+			SortByPredicate(SortByPlayOrder);
+		}
+		else if (SortByColumn == PriorityColumnName)
 		{
 			SortByPredicate(SortByPriority);
 		}
-		else if (SortByColumn == "Distance")
+		else if (SortByColumn == DistanceColumnName)
 		{
 			SortByPredicate(SortByDistance);
 		}
-		else if (SortByColumn == "Amplitude")
+		else if (SortByColumn == DistanceAttenuationColumnName)
+		{
+			SortByPredicate(SortByDistanceAttenuation);
+		}
+		else if (SortByColumn == AmplitudeColumnName)
 		{
 			SortByPredicate(SortByAmplitude);
 		}
-		else if (SortByColumn == "Volume")
+		else if (SortByColumn == VolumeColumnName)
 		{
 			SortByPredicate(SortByVolume);
 		}
-		else if (SortByColumn == "Pitch")
+		else if (SortByColumn == LPFFreqColumnName)
+		{
+			SortByPredicate(SortByLPFFreq);
+		}
+		else if (SortByColumn == HPFFreqColumnName)
+		{
+			SortByPredicate(SortByHPFFreq);
+		}
+		else if (SortByColumn == PitchColumnName)
 		{
 			SortByPredicate(SortByPitch);
+		}
+		else if (SortByColumn == RelativeRenderCostColumnName)
+		{
+			SortByPredicate(SortByRelativeRenderCost);
+		}
+		else if (SortByColumn == ActorLabelColumnName)
+		{
+			SortByPredicate(SortByActor);
+		}
+		else if (SortByColumn == CategoryColumnName)
+		{
+			SortByPredicate(SortByCategory);
 		}
 
 		FullTree.Reset();
@@ -1610,6 +2383,21 @@ namespace Atom::Insights
 		}
 		
 		FullTree.Append(DataViewEntries);
+
+		if (bTreeViewModeChanged)
+		{
+			FilteredEntriesListView->RebuildList();
+			bTreeViewModeChanged = false;
+		}
+	}
+
+	bool FSoundDashboardViewFactory::IsColumnSortable(const FName& ColumnId) const
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		return ColumnId != SoloColumnName
+			&& ColumnId != MuteColumnName
+			&& ColumnId != PlotColumnName;
 	}
 
 	bool FSoundDashboardViewFactory::ResetTreeData()
@@ -1636,7 +2424,29 @@ namespace Atom::Insights
 		return bDataReset;
 	}
 
-	void FSoundDashboardViewFactory::RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren)
+	bool FSoundDashboardViewFactory::ShouldAutoExpand(const TSharedPtr<IDashboardDataTreeViewEntry>& Item) const
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Item.IsValid())
+		{
+			return false;
+		}
+
+		switch (AutoExpandMode)
+		{
+			case EAtomSoundDashboardAutoExpandOptions::Everything:
+				return true;
+			case EAtomSoundDashboardAutoExpandOptions::Nothing:
+				return false;
+			case EAtomSoundDashboardAutoExpandOptions::Categories:
+			default:
+				FSoundDashboardEntry& Entry = CastEntry(*Item);
+				return Entry.bIsCategory;
+		}
+	}
+
+	void FSoundDashboardViewFactory::RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
@@ -1644,7 +2454,7 @@ namespace Atom::Insights
 		{
 			if (Entry->Children.Num() > 0)
 			{
-				RecursiveSort(Entry->Children, Predicate, bSortByChildren);
+				RecursiveSort(Entry->Children, Predicate);
 			}
 		}
 
@@ -1657,15 +2467,9 @@ namespace Atom::Insights
 			}
 		}
 
-		auto SortDashboardEntries = [this, bSortByChildren](const TSharedPtr<IDashboardDataTreeViewEntry>& First, const TSharedPtr<IDashboardDataTreeViewEntry>& Second, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
+		auto SortDashboardEntries = [this](const TSharedPtr<IDashboardDataTreeViewEntry>& First, const TSharedPtr<IDashboardDataTreeViewEntry>& Second, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
 		{
-			const TSharedPtr<IDashboardDataTreeViewEntry>& FirstEntryToSortBy = bSortByChildren && (First->Children.Num() > 0) ? First->Children[0] : First;
-			const TSharedPtr<IDashboardDataTreeViewEntry>& SecondtEntryToSortBy = bSortByChildren && (Second->Children.Num() > 0) ? Second->Children[0] : Second;
-
-			const FSoundDashboardEntry& FirstData = CastEntry(*FirstEntryToSortBy);
-			const FSoundDashboardEntry& SecondData = CastEntry(*SecondtEntryToSortBy);
-
-			return Predicate(FirstData, SecondData);
+			return Predicate(CastEntry(*First), CastEntry(*Second));
 		};
 
 		if (SortMode == EColumnSortMode::Ascending)
@@ -1684,75 +2488,301 @@ namespace Atom::Insights
 		}
 	}
 
-	void FSoundDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren /*= true*/)
+	void FSoundDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
 	{
 		if (PinnedItemEntries.IsValid())
 		{
-			RecursiveSort(PinnedItemEntries->GetPinnedSectionEntry()->Children, Predicate, bSortByChildren);
+			RecursiveSort(PinnedItemEntries->GetPinnedSectionEntry()->Children, Predicate);
 		}
 
-		RecursiveSort(DataViewEntries, Predicate, bSortByChildren);
+		RecursiveSort(DataViewEntries, Predicate);
 	}
 
-	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowRecentlyStoppedSoundsWidget()
+	TSharedRef<SWidget> FSoundDashboardViewFactory::OnGetSettingsMenuContent()
 	{
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.0f, 8.0f)
-			[
-				SNew(SCheckBox)
-				.HAlign(EHorizontalAlignment::HAlign_Center)
-				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
-				.ToolTipText(LOCTEXT("SoundsDashboard_ShowStoppedSoundsTooltip", "Shows sounds that have recently stopped playing"))
-				.IsChecked(bShowRecentlyStoppedSounds ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, CommandList);
+
+		MenuBuilder.BeginSection("SoundDashboardSettingActions", LOCTEXT("SoundDashboard_SettingActions_HeaderText", "Settings"));
+
+		{
+			// Amp (Peak) Display Mode Display Mode toggle
+			MenuBuilder.AddMenuEntry(
+				FUIAction(FExecuteAction::CreateLambda([this]()
 				{
-					bShowRecentlyStoppedSounds = NewState == ECheckBoxState::Checked;
-				})
+					bDisplayAmpPeakInDb = !bDisplayAmpPeakInDb;
+#if WITH_EDITOR
+					FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+				})),
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					[
-						SNew(SImage)
-				 		.Image_Lambda([this]()
-				 		{
-				 			const FName IconName = bShowRecentlyStoppedSounds ? "AtomInsights.Icon.SoundDashboard.Visible" : "AtomInsights.Icon.SoundDashboard.Invisible";
+					SNew(STextBlock)
+					.Margin(FMargin(0.0, 4.0, 5.0, 0.0))
+					.Text(LOCTEXT("SoundsDashboard_AmpPeakDisplayMode_Text", "Amp (Peak) Display Mode"))
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				.AutoWidth()
+				[
+					SNew(SSegmentedControl<bool>)
+					.OnValueChanged_Lambda([this](bool bInValue)
+					{
+						bDisplayAmpPeakInDb = bInValue;
+#if WITH_EDITOR
+						FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+					})
+					.Value_Lambda([this]
+					{
+						return bDisplayAmpPeakInDb;
+					})
+					// Decibels mode
+					+SSegmentedControl<bool>::Slot(true)
+					.Text(LOCTEXT("SoundsDashboard_AmpDisplayMode_dB_Text", "dB"))
+					.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_dB_ToolTipText", "Displays amplitude values in decibels."))
+					// Linear mode
+					+ SSegmentedControl<bool>::Slot(false)
+					.Text(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_Text", "Lin"))
+					.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_TooltipText", "Displays amplitude values in linear scale."))
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("SoundsDashboard_AmpPeakDisplayMode_ToolTipText", "Switches the amplitude display mode between decibels or linear scale."),
+				EUserInterfaceActionType::CollapsedButton
+			);
+
+			// View options
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("SoundsDashboard_ViewOptions", "View"),
+				LOCTEXT("SoundsDashboard_ViewOptionsTooltip", "Choose how items in the Sounds Dashboard is displayed."),
+				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildViewOptionsMenuContent),
+				false
+			);
+
+			// Auto-Expand options
+			MenuBuilder.AddSubMenu
+			(
+				LOCTEXT("SoundsDashboard_AutoExpand", "Auto-Expand"),
+				LOCTEXT("SoundsDashboard_AutoExpandTooltip", "Choose whether new items in the Sounds Dashboard are automatically expanded or not."),
+				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildAutoExpandMenuContent),
+				false
+			);
+
+			// Visible columns
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("SoundsDashboard_VisibleColumns", "Visible Columns"),
+				LOCTEXT("SoundsDashboard_VisibleColumnsTooltip", "Show/hide columns"),
+				FNewMenuDelegate::CreateRaw(this, &FSoundDashboardViewFactory::BuildVisibleColumnsMenuContent)
+			);
+
+			// Show Stopped Sounds checkbox
+			MenuBuilder.AddMenuEntry(
+				FUIAction(FExecuteAction::CreateLambda([this]()
+				{
+					bShowRecentlyStoppedSounds = !bShowRecentlyStoppedSounds;
+#if WITH_EDITOR
+					FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
+				})),
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("SoundsDashboard_ShowStoppedSounds", "Show Stopped Sounds"))
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(27.0, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SImage)
+				 	.Image_Lambda([this]()
+				 	{
+				 		const FName IconName = bShowRecentlyStoppedSounds ? "AtomInsights.Icon.SoundDashboard.Visible" : "AtomInsights.Icon.SoundDashboard.Invisible";
 		 
-				 			return FSlateStyle::Get().GetBrush(IconName);
-				 		})
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SoundsDashboard_ShowStoppedSounds", "Show Stopped"))
-					]
+				 		return FSlateStyle::Get().GetBrush(IconName);
+				 	})
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("SoundsDashboard_ShowStoppedSoundsTooltip", "Shows sounds that have recently stopped playing"),
+				EUserInterfaceActionType::CollapsedButton
+			);
+
+			// Recently Stopped Sound Timeout
+			MenuBuilder.AddMenuEntry(
+				FUIAction(),
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(0.0, 4.0, 5.0, 0.0))
+					.Text(LOCTEXT("SoundsDashboard_RecentlyStoppedSoundTimeout", "Recently Stopped Timeout"))
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SNumericEntryBox<float>)
+					.MinDesiredValueWidth(30)
+					.MinValue(0.0f)
+					.MaxValue(TOptional<float>())
+					.MaxSliderValue(TOptional<float>())
+					.MaxFractionalDigits(2)
+					.AllowWheel(true)
+					.WheelStep(0.1f)
+					.AllowSpin(true)
+					.Value_Lambda([this]()
+					{
+						return RecentlyStoppedSoundTimeout;
+					})
+					.OnValueChanged_Lambda([this](float Value)
+					{
+						RecentlyStoppedSoundTimeout = Value;
+						UpdateMaxStoppedSoundTimeout();
+
+#if WITH_EDITOR
+						FAtomSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+#else
+						const TSharedPtr<FSoundTraceProvider> Provider = FindProvider<FSoundTraceProvider>();
+						if (Provider.IsValid())
+						{
+							Provider->SetDashboardTimeoutTime(RecentlyStoppedSoundTimeout);
+						}
+#endif // WITH_EDITOR
+					})
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("SoundsDashboard_RecentlyStoppedSoundTimeoutTooltip", "How long recently stopped sounds stay greyed out in the Sounds Dashboard before being removed (in seconds)")
+			);
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeSettingsButtonWidget()
+	{
+		return SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.OnGetMenuContent(this, &FSoundDashboardViewFactory::OnGetSettingsMenuContent)
+			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
+			.HasDownArrow(false)
+			.ToolTipText(LOCTEXT("SoundsDashboard_Settings_TooltipText", "Sound dashboard settings"))
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AtomInsights.Icon.Settings"))
 				]
 			];
 	}
 
+	void FSoundDashboardViewFactory::UpdateMaxStoppedSoundTimeout()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		const double NewTimeoutTimestamp = FPlatformTime::Seconds() + static_cast<double>(RecentlyStoppedSoundTimeout);
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			ClampMaxTimeoutRecursive(Entry, NewTimeoutTimestamp);
+		}
+	}
+
 #if WITH_EDITOR
-	TSharedRef<SWidget> FSoundDashboardViewFactory::CreateMuteSoloButton(const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, 
+	void FSoundDashboardViewFactory::OnReadEditorSettings(const FAtomSoundDashboardSettings& InSettings)
+	{
+		ChangeTreeViewingMode(InSettings.TreeViewMode, false /*bUpdateEditorSettings*/);
+		ChangeAutoExpandMode(InSettings.AutoExpandMode, false /*bUpdateEditorSettings*/);
+
+		bShowRecentlyStoppedSounds = InSettings.bShowStoppedSounds;
+		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAtomAmplitudeDisplayMode::Decibels;
+
+		// If VisibleColumnsSettingsMenu is already created, update it with the desired visible columns:
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->ReadFromSettings(InSettings.VisibleColumns);
+		}
+
+		if (!InitVisibleColumnSettings.IsSet())
+		{
+			InitVisibleColumnSettings = InSettings.VisibleColumns;
+		}
+
+		DefaultPlotRanges = InSettings.DefaultPlotRanges;
+
+		if (RecentlyStoppedSoundTimeout != InSettings.StoppedSoundTimeoutTime)
+		{
+			RecentlyStoppedSoundTimeout = InSettings.StoppedSoundTimeoutTime;
+
+			UpdateMaxStoppedSoundTimeout();
+		}
+	}
+
+	void FSoundDashboardViewFactory::OnWriteEditorSettings(FAtomSoundDashboardSettings& OutSettings)
+	{
+		OutSettings.TreeViewMode = TreeViewingMode;
+		OutSettings.AutoExpandMode = AutoExpandMode;
+		OutSettings.bShowStoppedSounds = bShowRecentlyStoppedSounds;
+		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAtomAmplitudeDisplayMode::Decibels : EAtomAmplitudeDisplayMode::Linear;
+
+		if (VisibleColumnsSettingsMenu.IsValid())
+		{
+			VisibleColumnsSettingsMenu->WriteToSettings(OutSettings.VisibleColumns);
+		}
+
+		OutSettings.DefaultPlotRanges = DefaultPlotRanges;
+
+		if (OutSettings.StoppedSoundTimeoutTime != RecentlyStoppedSoundTimeout)
+		{
+			OutSettings.StoppedSoundTimeoutTime = RecentlyStoppedSoundTimeout;
+			
+			const TSharedPtr<FSoundTraceProvider> Provider = FindProvider<FSoundTraceProvider>();
+			if (Provider.IsValid())
+			{
+				Provider->SetDashboardTimeoutTime(RecentlyStoppedSoundTimeout);
+			}
+		}
+	}
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::CreateMuteSoloButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, 
+		const TSharedRef<IDashboardDataTreeViewEntry>& InRowData,
 		const FName& InColumn, 
 		TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>&)> MuteSoloToggleFunc, 
 		TFunctionRef<bool(const IDashboardDataTreeViewEntry&, const bool)> IsMuteSoloFunc)
 	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
 		return SNew(SHorizontalBox)
+			.Visibility_Lambda([this, InRowWidget, InRowData]()
+			{
+				return InRowWidget->GetVisibility();
+			})
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
 			[
 				SNew(SCheckBox)
 				.HAlign(EHorizontalAlignment::HAlign_Center)
-				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("AtomInsights.SoundDashboard.MuteSoloButton"))
 				.IsChecked(ECheckBoxState::Unchecked)
 				.OnCheckStateChanged_Lambda([InRowData, MuteSoloToggleFunc](ECheckBoxState NewState)
 				{
@@ -1763,7 +2793,7 @@ namespace Atom::Insights
 					.Image_Lambda([this, InRowData, InColumn, IsMuteSoloFunc]()
 					{
 						const FColumnData& ColumnData = GetColumns()[InColumn];
-						const FName IconName = IsMuteSoloFunc(*InRowData, EntryCanHaveChildren(InRowData) /*bInCheckChildren*/) && ColumnData.GetIconName ? ColumnData.GetIconName(InRowData.Get()) : "AtomInsights.Icon.SoundDashboard.Transparent";
+						const FName IconName = IsMuteSoloFunc(*InRowData, EntryCanHaveChildren(InRowData) /*bInCheckChildren*/) ? ColumnData.GetIconName(InRowData.Get()) : "AtomInsights.Icon.SoundDashboard.Transparent";
 
 						return FSlateStyle::Get().GetBrush(IconName);
 					})
@@ -1773,7 +2803,16 @@ namespace Atom::Insights
 
 	void FSoundDashboardViewFactory::ToggleMuteSoloEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const EMuteSoloMode InMuteSoloMode)
 	{
+#if ENABLE_ATOM_DEBUG
 		using namespace FSoundDashboardViewFactoryPrivate;
+
+		FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get();
+		if (AtomRuntimeManager == nullptr)
+		{
+			return;
+		}
+
+		::Atom::FAtomDebugger& AtomDebugger = AtomRuntimeManager->GetDebugger();
 
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> EntriesToMuteSolo;
 
@@ -1820,7 +2859,7 @@ namespace Atom::Insights
 
 			if (EntryCanHaveChildren(Entry.ToSharedRef()))
 			{
-				const bool bAreChildrenMuteSolo = FSoundDashboardViewFactoryPrivate::IsMuteSolo(*Entry, true /*bInCheckChildren*/, InMuteSoloMode);
+				const bool bAreChildrenMuteSolo = FSoundDashboardViewFactoryPrivate::IsMuteSolo(AtomDebugger, *Entry, true /*bInCheckChildren*/, InMuteSoloMode);
 
 				for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
 				{
@@ -1835,6 +2874,59 @@ namespace Atom::Insights
 				FSoundDashboardViewFactoryPrivate::ToggleMuteSolo(*Entry, InMuteSoloMode);
 			}
 		}
+#endif // ENABLE_ATOM_DEBUG
+	}
+
+	void FSoundDashboardViewFactory::MuteSoloFilteredEntries()
+	{
+#if ENABLE_ATOM_DEBUG
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get();
+		if (AtomRuntimeManager == nullptr)
+		{
+			return;
+		}
+
+		if (!bIsMuteFilteredMode && !bIsSoloFilteredMode)
+		{
+			ClearMutesAndSolos();
+			return;
+		}
+
+		::Atom::FAtomDebugger& AtomDebugger = AtomRuntimeManager->GetDebugger();
+
+		const EMuteSoloMode Mode = bIsSoloFilteredMode ? EMuteSoloMode::Solo : EMuteSoloMode::Mute;
+		bool bSomethingIsVisible = false;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			const FSoundDashboardEntry& CategoryEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Entry);
+			if (CategoryEntry.bIsCategory)
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& EntryChild : Entry->Children)
+				{
+					const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*EntryChild);
+					if (SoundEntry.bIsVisible)
+					{
+						bSomethingIsVisible = true;
+						if (!FSoundDashboardViewFactoryPrivate::IsMuteSolo(AtomDebugger, *EntryChild, true /*bInCheckChildren*/, Mode))
+						{
+							SetMuteSolo(*EntryChild, Mode, true /*bInOnOff*/);
+						}
+					}
+				}
+			}
+		}
+
+		// If you have filtered out everything but are soloing to listen things that do match the filter,
+		// we mute the rest of the mix at this moment. 
+		const bool bShouldMuteAll = !GetSearchFilterText().IsEmpty() && Mode == EMuteSoloMode::Solo && !bSomethingIsVisible;
+		if (bShouldMuteAll)
+		{
+			AtomDebugger.SetSoloSoundCue(NAME_None, true /*bInOnOff*/);
+		}
+#endif //ENABLE_ATOM_DEBUG
 	}
 
 	TArray<TObjectPtr<UObject>> FSoundDashboardViewFactory::GetSelectedEditableAssets() const
@@ -1879,6 +2971,449 @@ namespace Atom::Insights
 	}
 #endif // WITH_EDITOR
 
+	void FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged(double InTimeMarker)
+	{
+		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+	}
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowPlotWidget()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		return SNew(SHorizontalBox)
+			// Toggle Selected Plots button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_SelectedPlotsToggleText", "Toggles whether plots are enabled on the selected items."))
+				.OnClicked_Lambda([this]()
+				{
+					if (FilteredEntriesListView.IsValid())
+					{
+						bool bToggleOn = false;
+						for (const TSharedPtr<IDashboardDataTreeViewEntry>& SelectedEntry : FilteredEntriesListView->GetSelectedItems())
+						{
+							if (!SelectedEntry.IsValid())
+							{
+								continue;
+							}
+
+							const FSoundDashboardEntry& SoundEntry = CastEntry(*SelectedEntry);
+
+							if (!SoundEntry.bIsPlotActive)
+							{
+								bToggleOn = true;
+								break;
+							}
+						}
+
+						const bool bIgnoreCategories = SelectedItemsIncludesAnAsset();
+						ToggleShowPlotEntries(FilteredEntriesListView->GetSelectedItems(), bToggleOn, bIgnoreCategories);
+					}
+
+					return FReply::Handled();
+				})
+				[
+					CreateButtonContentWidget("AtomInsights.Icon.SoundDashboard.Plots", LOCTEXT("SoundDashboard_PlotsButtonText", "Plot Selected"), "SmallButtonText")
+				]
+			]
+			// Clear All Plots button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundsDashboard_ClearPlotsTooltipText", "Clears all enabled plots."))
+				.OnClicked_Lambda([this]()
+				{
+					for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+					{
+						SetShowPlotRecursive(Entry, false);
+					}
+
+					return FReply::Handled();
+				})
+				[
+					CreateButtonContentWidget("AtomInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearAllPlotsButtonText", "Clear All Plots"), "SmallButtonText")
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::CreateShowPlotColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>&, const bool)> ShowPlotToggleFunc, TFunctionRef<bool(const IDashboardDataTreeViewEntry&)> IsPlotActiveFunc)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		return SNew(SHorizontalBox)
+			.Visibility_Lambda([this, InRowWidget, InRowData]()
+			{
+				return InRowWidget->GetVisibility();
+			})
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("AtomInsights.SoundDashboard.MuteSoloButton"))
+				.IsChecked(ECheckBoxState::Unchecked)
+				.IsChecked_Lambda([this, InRowData]()
+				{
+					return CastEntry(*InRowData).bIsPlotActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this, InRowData, ShowPlotToggleFunc](ECheckBoxState NewState)
+				{
+					ShowPlotToggleFunc({ InRowData }, NewState == ECheckBoxState::Checked);
+				})
+				[
+					SNew(SImage)
+					.Image_Lambda([this, InRowData, InColumn, IsPlotActiveFunc]()
+					{
+						const FColumnData& ColumnData = GetColumns()[InColumn];
+						const FName IconName = IsPlotActiveFunc(*InRowData) ? ColumnData.GetIconName(InRowData.Get()) : "AtomInsights.Icon.SoundDashboard.Transparent";
+
+						return FSlateStyle::Get().GetBrush(IconName);
+					})
+					.ColorAndOpacity_Lambda([InRowData]() { return InRowData->GetEntryColor(); })
+				]
+			];
+	}
+
+	void FSoundDashboardViewFactory::ToggleShowPlotEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bShowPlot, const bool bIgnoreCategories /*= false*/)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		TSet<uint32> ActiveSoundsToggledOff;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : InEntries)
+		{
+			if (!Entry.IsValid())
+			{
+				continue;
+			}
+
+			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+			if (SoundEntry.bIsCategory && bIgnoreCategories)
+			{
+				continue;
+			}
+			else
+			{
+				SetShowPlotRecursive(Entry, bShowPlot);
+
+				if (!bShowPlot && !SoundEntry.bIsCategory)
+				{
+					ActiveSoundsToggledOff.Add(SoundEntry.ActiveSoundPlayOrder);
+				}
+			}
+		}
+
+		// Clean up any parent Is Plotting states if a child has been disabled
+		if (!bShowPlot && ActiveSoundsToggledOff.Num() > 0)
+		{
+			CleanUpParentPlotEnabledStates(ActiveSoundsToggledOff);
+		}
+
+		if (FilteredEntriesListView.IsValid())
+		{
+			// We want to force plot data to process even if the values have not changed when toggling visibility
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
+		}
+
+		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+	}
+
+	void FSoundDashboardViewFactory::SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		SetShowPlot(Entry, bShowPlot);
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+		{
+			SetShowPlotRecursive(ChildEntry, bShowPlot);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowPlot(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+		// Special case: do not enable toggling plots on the Pinned category header
+		if (SoundEntry.EntryType == ESoundDashboardEntryType::Pinned)
+		{
+			return;
+		}
+
+		SoundEntry.bIsPlotActive = bShowPlot;
+
+		// If this is a Pinned entry, make sure to replicate the value in the original copy
+		if (PinnedItemEntries.IsValid() && SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::PinnedCopy)
+		{
+			const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry = PinnedItemEntries->FindOriginalEntryInChildren(Entry);
+			if (OriginalEntry.IsValid())
+			{
+				FSoundDashboardEntry& OriginalSoundEntry = CastEntry(*OriginalEntry);
+
+				OriginalSoundEntry.bIsPlotActive = bShowPlot;
+			}
+		}
+	}
+
+	void FSoundDashboardViewFactory::CleanUpParentPlotEnabledStates(const TSet<uint32>& ActiveSoundsToggledOff)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& CategoryEntry : FullTree)
+		{
+			if (!CategoryEntry.IsValid())
+			{
+				continue;
+			}
+
+			const FSoundDashboardEntry& CategorySoundEntry = CastEntry(*CategoryEntry);
+
+			if (CategorySoundEntry.EntryType == ESoundDashboardEntryType::Pinned)
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& PinnedCategoryEntry : CategoryEntry->Children)
+				{
+					if (!PinnedCategoryEntry.IsValid())
+					{
+						continue;
+					}
+
+					for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : PinnedCategoryEntry->Children)
+					{
+						if (!ChildEntry.IsValid())
+						{
+							continue;
+						}
+
+						const FSoundDashboardEntry& ActiveSoundEntry = CastEntry(*ChildEntry);
+						if (ActiveSoundsToggledOff.Contains(ActiveSoundEntry.ActiveSoundPlayOrder))
+						{
+							SetShowPlot(CategoryEntry, false);
+							SetShowPlot(PinnedCategoryEntry, false);
+							SetShowPlot(ChildEntry, false);
+						}
+					}
+				}
+			}
+			else
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : CategoryEntry->Children)
+				{
+					if (!ChildEntry.IsValid())
+					{
+						continue;
+					}
+
+					const FSoundDashboardEntry& ActiveSoundEntry = CastEntry(*ChildEntry);
+					if (ActiveSoundsToggledOff.Contains(ActiveSoundEntry.ActiveSoundPlayOrder))
+					{
+						SetShowPlot(CategoryEntry, false);
+						SetShowPlot(ChildEntry, false);
+					}
+				}
+			}
+		}
+	}
+
+	void FSoundDashboardViewFactory::ProcessPlotData()
+	{
+#if WITH_EDITOR
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), false /*bForceUpdate*/);
+		}
+#else
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), false /*bForceUpdate*/);
+		}
+		else
+		{
+			// In standalone, we still want to process entries as the trace file loads in
+			// Send an empty array for selected items and broadcast the data
+			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> EmptySelectedEntriesContainer;
+			OnProcessPlotData.Broadcast(DataViewEntries, EmptySelectedEntriesContainer, false /*bForceUpdate*/);
+		}
+#endif // WITH_EDITOR
+	}
+
+	TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo> FSoundDashboardViewFactory::GetPlotColumnInfo()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		auto CreatePlotColumnInfo = [this]()
+		{
+			return TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>
+			{
+				{
+					AmplitudeColumnName,
+					{
+						AmplitudeColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).AmplitudeDataRange; },
+						[this](const float InValue) { return bDisplayAmpPeakInDb ? ::Atom::ConvertToDecibels(InValue) : InValue; },
+						[this]() { return bDisplayAmpPeakInDb ? FSlateStyle::Get().GetAmpFloatFormat() : FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[this]()
+						{
+							if (bDisplayAmpPeakInDb)
+							{
+								return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, Amplitude_dB));
+							}
+							else
+							{
+								return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, Amplitude_Linear));
+							}
+						},
+						[this]() { return bDisplayAmpPeakInDb ? DefaultPlotRanges.bUseCustomAmplitude_dBRange : DefaultPlotRanges.bUseCustomAmplitude_LinearRange; },
+						[this](bool bUseCustomYRange)
+						{
+							if (bDisplayAmpPeakInDb)
+							{
+								DefaultPlotRanges.bUseCustomAmplitude_dBRange = bUseCustomYRange;
+							}
+							else
+							{
+								DefaultPlotRanges.bUseCustomAmplitude_LinearRange = bUseCustomYRange;
+							}
+							OnDefaultPlotRangesChanged();
+						},
+						[this]() { return bDisplayAmpPeakInDb ? DefaultPlotRanges.Amplitude_dB : DefaultPlotRanges.Amplitude_Linear; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType)
+						{
+							if (bDisplayAmpPeakInDb)
+							{
+								DefaultPlotRanges.Amplitude_dB = Range;
+							}
+							else
+							{
+								DefaultPlotRanges.Amplitude_Linear = Range;
+							}
+							OnDefaultPlotRangesChanged(CommitType.IsSet());
+						}
+					}
+				},
+				{
+					VolumeColumnName,
+					{
+						VolumeColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).VolumeDataRange; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[]() { return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, Volume)); },
+						[this]() { return DefaultPlotRanges.bUseCustomVolumeRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomVolumeRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Volume; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Volume = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
+					}
+				},
+				{
+					DistanceColumnName,
+					{
+						DistanceColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceDataRange; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
+						[]() { return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, Distance)); },
+						[this]() { return DefaultPlotRanges.bUseCustomDistanceRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomDistanceRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Distance; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Distance = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
+					}
+				},
+				{
+					DistanceAttenuationColumnName,
+					{
+						DistanceAttenuationColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceAttenuationDataRange; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[]() { return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, DistanceAttenuation)); },
+						[this]() { return DefaultPlotRanges.bUseCustomDistanceAttenuationRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomDistanceAttenuationRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.DistanceAttenuation; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.DistanceAttenuation = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
+					}
+				},
+				{
+					PitchColumnName,
+					{
+						PitchColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PitchDataRange; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetPitchFloatFormat(); },
+						[]() { return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, Pitch)); },
+						[this]() { return DefaultPlotRanges.bUseCustomPitchRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomPitchRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Pitch; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Pitch = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
+					}
+				},
+				{
+					PriorityColumnName,
+					{
+						PriorityColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PriorityDataRange; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
+						[]() { return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, Priority)); },
+						[this]() { return DefaultPlotRanges.bUseCustomPriorityRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomPriorityRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.Priority; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.Priority = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
+					}
+				},
+				{
+					LPFFreqColumnName,
+					{
+						LPFFreqColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).LPFFreqDataRange; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
+						[]() { return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, LPFFreq)); },
+						[this]() { return DefaultPlotRanges.bUseCustomLPFFreqRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomLPFFreqRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.LPFFreq; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.LPFFreq = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
+					}
+				},
+				{
+					HPFFreqColumnName,
+					{
+						HPFFreqColumnDisplayName,
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).HPFFreqDataRange; },
+						nullptr,
+						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
+						[]() { return FAtomSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FAtomSoundPlotsDashboardPlotRanges, HPFFreq)); },
+						[this]() { return DefaultPlotRanges.bUseCustomHPFFreqRange; },
+						[this](bool bUseCustomYRange) { DefaultPlotRanges.bUseCustomHPFFreqRange = bUseCustomYRange; OnDefaultPlotRangesChanged(); },
+						[this]() { return DefaultPlotRanges.HPFFreq; },
+						[this](const FFloatInterval& Range, TOptional<ETextCommit::Type> CommitType) { DefaultPlotRanges.HPFFreq = Range; OnDefaultPlotRangesChanged(CommitType.IsSet()); }
+					}
+				}
+			};
+		};
+
+		return CreatePlotColumnInfo();
+	}
+
 	bool FSoundDashboardViewFactory::SelectedItemsIncludesAnAsset() const
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
@@ -1896,68 +3431,6 @@ namespace Atom::Insights
 		}
 
 		return false;
-	}
-
-	void FSoundDashboardViewFactory::PinSound()
-	{
-		if (FilteredEntriesListView.IsValid())
-		{
-			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
-			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
-
-			for (TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
-			{
-				// If only categories are selected, pin the entire category
-				if (SelectedItems.Contains(Entry) && !bSelectionContainsAssets)
-				{
-					for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
-					{
-						MarkBranchAsPinned(ChildEntry, true /*bIsPinned*/);
-						CreatePinnedEntry(ChildEntry);
-					}
-				}
-				else
-				{
-					PinSelectedItems(Entry, SelectedItems);
-				}
-			}
-			
-			// Make sure to clear the selection and the internal selector in SListView
-			// to ensure no shared references keep the entry alive past the point
-			// it has been removed from the dashboard
-			FilteredEntriesListView->ClearSelection();
-			FilteredEntriesListView->SetSelection(nullptr);
-		}
-	}
-
-	void FSoundDashboardViewFactory::UnpinSound()
-	{
-		if (FilteredEntriesListView.IsValid() && PinnedItemEntries.IsValid())
-		{
-			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
-			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
-
-			// If the user has only selected the pinned item row, unpin everything
-			if (SelectedItems.Num() == 1 && SelectedItems[0] == PinnedItemEntries->GetPinnedSectionEntry())
-			{
-				for (TSharedPtr<IDashboardDataTreeViewEntry>& OriginalChildEntry : DataViewEntries)
-				{
-					MarkBranchAsPinned(OriginalChildEntry, false /*bIsPinned*/);
-				}
-				
-				PinnedItemEntries.Reset();
-			}
-			else
-			{
-				UnpinSelectedItems(PinnedItemEntries, SelectedItems, bSelectionContainsAssets);
-			}
-			
-			// Make sure to clear the selection and the internal selector in SListView
-			// to ensure no shared references keep the entry alive past the point
-			// it has been removed from the dashboard
-			FilteredEntriesListView->ClearSelection();
-			FilteredEntriesListView->SetSelection(nullptr);
-		}
 	}
 
 	bool FSoundDashboardViewFactory::SelectionIncludesUnpinnedItem() const
@@ -1987,26 +3460,109 @@ namespace Atom::Insights
 		return false;
 	}
 
-	void FSoundDashboardViewFactory::PinSelectedItems(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems)
+	void FSoundDashboardViewFactory::ClearSelection()
 	{
-		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+		if (FilteredEntriesListView == nullptr)
 		{
-			if (SelectedItems.Contains(Child))
+			return;
+		}
+
+		// Make sure to clear the selection and the internal selector in SListView
+		// to ensure no shared references keep the entry alive past the point
+		// it has been removed from the dashboard
+		FilteredEntriesListView->ClearSelection();
+		FilteredEntriesListView->SetSelection(nullptr);
+	}
+
+	void FSoundDashboardViewFactory::PinSound()
+	{
+		if (FilteredEntriesListView.IsValid())
+		{
+			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
+
+			for (TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
 			{
-				if (IsRootItem(Entry.ToSharedRef()))
+				// If only categories are selected, pin the entire category
+				if (SelectedItems.Contains(Entry) && !bSelectionContainsAssets)
 				{
-					MarkBranchAsPinned(Child, true /*bIsPinned*/);
-					CreatePinnedEntry(Child);
+					for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+					{
+						MarkBranchAsPinned(ChildEntry, true /*bIsPinned*/);
+						CreatePinnedEntry(ChildEntry);
+					}
 				}
 				else
 				{
-					MarkBranchAsPinned(Entry, true /*bIsPinned*/);
-					CreatePinnedEntry(Entry);
+					PinSelectedItems(Entry, SelectedItems);
 				}
+			}
+			
+			ClearSelection();
+		}
+	}
+
+	void FSoundDashboardViewFactory::UnpinSound()
+	{
+		if (FilteredEntriesListView.IsValid() && PinnedItemEntries.IsValid())
+		{
+			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
+
+			// If the user has only selected the pinned item row, unpin everything
+			if (SelectedItems.Num() == 1 && SelectedItems[0] == PinnedItemEntries->GetPinnedSectionEntry())
+			{
+				for (TSharedPtr<IDashboardDataTreeViewEntry>& OriginalChildEntry : DataViewEntries)
+				{
+					MarkBranchAsPinned(OriginalChildEntry, false /*bIsPinned*/);
+				}
+				
+				PinnedItemEntries.Reset();
 			}
 			else
 			{
-				PinSelectedItems(Child, SelectedItems);
+				UnpinSelectedItems(PinnedItemEntries, SelectedItems, bSelectionContainsAssets);
+			}
+			
+			ClearSelection();
+		}
+	}
+
+	void FSoundDashboardViewFactory::PinSelectedItems(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (SelectedItems.Contains(Entry) && (!IsRootItem(Entry.ToSharedRef()) || TreeViewingMode != EAtomSoundDashboardTreeViewingOptions::FullTree))
+		{
+			const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+			if (SoundEntry.PinnedEntryType != FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+			{
+				MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+				CreatePinnedEntry(Entry);
+			}
+		}
+		else 
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+			{
+				if (SelectedItems.Contains(Child))
+				{
+					if (TreeViewingMode == EAtomSoundDashboardTreeViewingOptions::FullTree && IsRootItem(Entry.ToSharedRef()))
+					{
+						MarkBranchAsPinned(Child, true /*bIsPinned*/);
+						CreatePinnedEntry(Child);
+					}
+					else
+					{
+						MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+						CreatePinnedEntry(Entry);
+					}
+				}
+				else
+				{
+					PinSelectedItems(Child, SelectedItems);
+				}
 			}
 		}
 	}
@@ -2046,7 +3602,7 @@ namespace Atom::Insights
 					return OriginalChildSoundEntry.EntryType == SelectedSoundEntry.EntryType;
 				}
 				
-				return OriginalChildSoundEntry.PlayOrder == SelectedSoundEntry.PlayOrder;
+				return OriginalChildSoundEntry.GetEntryID() == SelectedSoundEntry.GetEntryID();
 			});
 
 			if (FoundMatchingSelectedEntry != nullptr)
@@ -2078,6 +3634,54 @@ namespace Atom::Insights
 		}
 	}
 
+	void FSoundDashboardViewFactory::RecreatePinnedEntries(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Entry);
+
+		if (Entry->Children.IsEmpty() && SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+		{
+			MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+			CreatePinnedEntry(Entry);
+		}
+		else
+		{
+			const bool bSoundEntryIsPinned = SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry;
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+			{
+				if (bSoundEntryIsPinned)
+				{
+					if (TreeViewingMode == EAtomSoundDashboardTreeViewingOptions::FullTree && SoundEntry.bIsCategory)
+					{
+						MarkBranchAsPinned(Child, true /*bIsPinned*/);
+						CreatePinnedEntry(Child);
+					}
+					else
+					{
+						MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+						CreatePinnedEntry(Entry);
+						break;
+					}
+				}
+				else
+				{
+					const FSoundDashboardEntry& ChildEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Child);
+					const bool bChildEntryIsPinned = ChildEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry;
+
+					if (bChildEntryIsPinned && TreeViewingMode != EAtomSoundDashboardTreeViewingOptions::FlatList && !SoundEntry.bIsCategory)
+					{
+						MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+						CreatePinnedEntry(Entry);
+						break;
+					}
+					else
+					{
+						RecreatePinnedEntries(Child);
+					}
+				}
+			}
+		}
+	}
+
 	void FSoundDashboardViewFactory::MarkBranchAsPinned(const TSharedPtr<IDashboardDataTreeViewEntry> Entry, const bool bIsPinned)
 	{
 		FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Entry);
@@ -2097,7 +3701,7 @@ namespace Atom::Insights
 		}
 
 		TSharedPtr<FSoundDashboardEntry> PinnedCategory = MakeShared<FSoundDashboardEntry>();
-		PinnedCategory->Name = FSoundDashboardViewFactoryPrivate::PinnedCategoryName.ToString();
+		PinnedCategory->SetName(FSoundDashboardViewFactoryPrivate::PinnedCategoryName.ToString());
 		PinnedCategory->EntryType = ESoundDashboardEntryType::Pinned;
 		PinnedCategory->PinnedEntryType = FSoundDashboardEntry::EPinnedEntryType::PinnedCopy;
 		PinnedCategory->bIsCategory = true;
@@ -2113,58 +3717,64 @@ namespace Atom::Insights
 		// The pinned area will delete itself once empty
 		InitPinnedItemEntries();
 
-		const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
-
-		// Check if category is already in the list, if so we need to merge
-		bool bFoundExistingCategory = false;
-		for (TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategoryEntry : PinnedItemEntries->PinnedWrapperChildren)
+		if (TreeViewingMode != EAtomSoundDashboardTreeViewingOptions::FullTree)
 		{
-			if (!PinnedCategoryEntry.IsValid())
-			{
-				continue;
-			}
-
-			const FSoundDashboardEntry& PinnedCategorySoundDashboardEntry = CastEntry(*PinnedCategoryEntry->GetPinnedSectionEntry());
-
-			if (PinnedCategorySoundDashboardEntry.EntryType == SoundEntry.EntryType)
-			{
-				bFoundExistingCategory = true;
-
-				const TSharedPtr<IDashboardDataTreeViewEntry>* FoundExisingEntry = PinnedCategorySoundDashboardEntry.Children.FindByPredicate([&SoundEntry](const TSharedPtr<IDashboardDataTreeViewEntry> PinnedEntry)
-				{
-					if (!PinnedEntry.IsValid())
-					{
-						return false;
-					}
-
-					const FSoundDashboardEntry& ExistingPinnedEntry = CastEntry(*PinnedEntry);
-					return ExistingPinnedEntry.PlayOrder == SoundEntry.PlayOrder;
-				});
-
-				// If we didn't find this entry already inside the pinned area, add it here
-				if (FoundExisingEntry == nullptr)
-				{
-					PinnedCategoryEntry->AddChildEntry(Entry);
-				}
-				break;
-			}
+			PinnedItemEntries->AddChildEntry(Entry);
 		}
-
-		// if we haven't found an existing pinned category, create a new one and add this item
-		if (!bFoundExistingCategory)
+		else
 		{
-			for (const TSharedPtr<IDashboardDataTreeViewEntry>& DataCategoryEntry : DataViewEntries)
+			const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+			// Check if category is already in the list, if so we need to merge
+			bool bFoundExistingCategory = false;
+			for (TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategoryEntry : PinnedItemEntries->PinnedWrapperChildren)
 			{
-				if (SoundEntry.EntryType == CastEntry(*DataCategoryEntry).EntryType)
+				if (!PinnedCategoryEntry.IsValid())
 				{
-					TSharedPtr<FSoundDashboardEntry> NewPinnedCategoryEntry = MakeShared<FSoundDashboardEntry>(CastEntry(*DataCategoryEntry));
-					NewPinnedCategoryEntry->Children.Reset();
-					NewPinnedCategoryEntry->bShouldForceExpandChildren = true;
+					continue;
+				}
 
-					TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategory = PinnedItemEntries->AddChildEntry(NewPinnedCategoryEntry);
-					PinnedCategory->AddChildEntry(Entry);
+				const FSoundDashboardEntry& PinnedCategorySoundDashboardEntry = CastEntry(*PinnedCategoryEntry->GetPinnedSectionEntry());
 
+				if (PinnedCategorySoundDashboardEntry.EntryType == SoundEntry.EntryType)
+				{
+					bFoundExistingCategory = true;
+
+					const TSharedPtr<IDashboardDataTreeViewEntry>* FoundExisingEntry = PinnedCategorySoundDashboardEntry.Children.FindByPredicate([&SoundEntry](const TSharedPtr<IDashboardDataTreeViewEntry> PinnedEntry)
+					{
+						if (!PinnedEntry.IsValid())
+						{
+							return false;
+						}
+
+						const FSoundDashboardEntry& ExistingPinnedEntry = CastEntry(*PinnedEntry);
+						return ExistingPinnedEntry.GetEntryID() == SoundEntry.GetEntryID();
+					});
+
+					// If we didn't find this entry already inside the pinned area, add it here
+					if (FoundExisingEntry == nullptr)
+					{
+						PinnedCategoryEntry->AddChildEntry(Entry);
+					}
 					break;
+				}
+			}
+
+			// if we haven't found an existing pinned category, create a new one and add this item
+			if (!bFoundExistingCategory)
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& DataCategoryEntry : DataViewEntries)
+				{
+					if (SoundEntry.EntryType == CastEntry(*DataCategoryEntry).EntryType)
+					{
+						TSharedPtr<FSoundDashboardEntry> NewPinnedCategoryEntry = MakeShared<FSoundDashboardEntry>(CastEntry(*DataCategoryEntry));
+						NewPinnedCategoryEntry->Children.Reset();
+
+						TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategory = PinnedItemEntries->AddChildEntry(NewPinnedCategoryEntry);
+						PinnedCategory->AddChildEntry(Entry);
+
+						break;
+					}
 				}
 			}
 		}
@@ -2177,6 +3787,11 @@ namespace Atom::Insights
 			return;
 		}
 
+		if (bTreeViewModeChanged)
+		{
+			RebuildPinnedSection();
+		}
+
 		PinnedItemEntries->CleanUp();
 
 		if (FPinnedSoundEntryWrapperPrivate::CanBeDeleted(PinnedItemEntries))
@@ -2186,6 +3801,36 @@ namespace Atom::Insights
 		else
 		{
 			PinnedItemEntries->UpdateParams();
+		}
+	}
+
+	void FSoundDashboardViewFactory::RebuildPinnedSection()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!PinnedItemEntries.IsValid())
+		{
+			return;
+		}
+
+		PinnedItemEntries.Reset();
+		InitPinnedItemEntries();
+
+		for (TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+			if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry && SoundEntry.bIsCategory)
+			{
+				for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+				{
+					MarkBranchAsPinned(ChildEntry, true /*bIsPinned*/);
+					CreatePinnedEntry(ChildEntry);
+				}
+			}
+			else
+			{
+				RecreatePinnedEntries(Entry);
+			}
 		}
 	}
 
@@ -2211,12 +3856,6 @@ namespace Atom::Insights
 		}
 	}
 #endif // WITH_EDITOR
-
-	// @TODO UE-250399: Hide category pending to implement
-	//void FSoundDashboardViewFactory::HideSound()
-	//{
-	//
-	//}
 } // namespace
 
 #undef LOCTEXT_NAMESPACE

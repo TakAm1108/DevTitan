@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -22,6 +22,19 @@
 //#endif
 
 #include "CriWareCoreSettings.h"
+
+/*const FCriWareCookOverridesSettings* FCriWarePlatformUtils::GetRuntimeCriWareCookOverridesForCurrentPlatform()
+{
+#if IS_MONOLITHIC && PLATFORM_WINDOWS
+	static const UCriWareWindowsSettings* Settings = GetDefault<UCriWareWindowsSettings>();
+	if (Settings)
+	{
+		return &(Settings->CookOverrides);
+	}
+#endif
+
+	return nullptr;
+}*/
 
 bool FCriWarePlatformUtils::IsCurrentPlatformUsingAtomStreamCaching()
 {

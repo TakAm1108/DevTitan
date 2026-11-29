@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "2.5.1-0+UE5_LE",
+	"VersionName": "2.6.1.1-0+UE5_LE",
 	"FriendlyName": "CriWare Soundscape Plugin",
 	"Description": "Unreal Soundscape for ADX audio engine. A Dynamic Ambient Sound System.",
 	"Category": "CriWare",
@@ -11,7 +11,7 @@
 	"SupportURL": "https://www.criware.jp/",
 	"EnabledByDefault": false,
 	"CanContainContent": true,
-	"IsBetaVersion": true,
+	"IsBetaVersion": false,
 	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [

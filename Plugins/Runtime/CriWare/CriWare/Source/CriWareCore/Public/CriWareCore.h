@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -17,6 +17,9 @@
 #include "CriWarePlatform.h"
 #include "CriWareDefines.h"
 #include "Atom/AtomRuntimeManager.h"
+
+#include "Misc/CommandLine.h"
+#include "Misc/App.h"
 
 class FAtomRuntime;
 struct FCriWareAllocator;
@@ -101,6 +104,20 @@ private:
 public:
 
 	FORCEINLINE static FCriWarePlatform& GetPlatform() { return Platform; }
+
+	FORCEINLINE static bool CanEverRenderAtom()
+	{
+#if UE_SERVER
+		return false;
+#else
+		static bool bHasEnableAtomOnCommandline = FParse::Param(FCommandLine::Get(), TEXT("enableatom"));
+		static bool bHasNoAtomOnCommandline = FParse::Param(FCommandLine::Get(), TEXT("noatom"));
+		static bool bHasNoAudioOnCommandline = FParse::Param(FCommandLine::Get(), TEXT("nosound")) && !FParse::Param(FCommandLine::Get(), TEXT("enablesound"));
+
+		static bool bApplicationTypeDoesNotRenderAudio = FApp::IsBenchmarking() || IsRunningDedicatedServer() || (IsRunningCommandlet() && !IsAllowCommandletAudio());
+		return !bApplicationTypeDoesNotRenderAudio && (bHasEnableAtomOnCommandline || (!bHasNoAtomOnCommandline && !bHasNoAudioOnCommandline));
+#endif // UE_SERVER
+	}
 
 private:
 

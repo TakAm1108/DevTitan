@@ -1,8 +1,11 @@
-﻿
+
 #include "CriWareAtomInsightsEditorModule.h"
 
+#include "Features/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
+#include "Features/IPluginsEditorFeature.h"
 #include "Framework/Docking/TabManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 #include "TraceServices/ModuleService.h"
@@ -11,22 +14,27 @@
 #include "WorkspaceMenuStructureModule.h"
 
 #include "CriWareAtomInsightsEditorLog.h"
+#include "CriWareAtomInsightsPluginTemplate.h"
 #include "AtomInsightsStyle.h"
 #include "AtomInsightsDashboardAssetCommands.h"
 #include "AtomInsightsDashboardFactory.h"
 #include "AtomInsightsTraceModule.h"
 
 #include "Views/AudioAnalyzerRackDashboardViewFactory.h"
-#include "Views/AudioBusesDashboardViewFactory.h"
-#include "Views/AudioMetersDashboardViewFactory.h"
+#include "Views/AudioBusDashboardViewFactory.h"
+#include "Views/AudioMetersPanelDashboardViewFactory.h"
+#include "Views/AtomDetailsDashboardViewFactory.h"
+#include "Views/AtomEventLogDashboardViewFactory.h"
+#include "Views/AtomSignalFlowDashboardViewFactory.h"
 #include "Views/LogDashboardViewFactory.h"
 //#include "Views/MonitorViewFactory.h"
 #include "Views/SoundDashboardViewFactory.h"
-#include "Views/MixerSourceDashboardViewFactory.h"
-#include "Views/SubmixesDashboardViewFactory.h"
+#include "Views/SoundPlotsDashboardViewFactory.h"
+#include "Views/SubmixDashboardViewFactory.h"
 #include "Views/VirtualLoopDashboardViewFactory.h"
 #include "Views/ControlBusDashboardViewFactory.h"
 #include "Views/ModulationMatrixDashboardViewFactory.h"
+#include "Views/SpatialVisualizerDashboardViewFactory.h"
 
 #define LOCTEXT_NAMESPACE "CriWareAtomInsights"
 
@@ -41,20 +49,57 @@ void FCriWareAtomInsightsEditorModule::StartupModule()
 
 		DashboardFactory = MakeShared<Atom::Insights::FEditorDashboardFactory>();
 
+		TSharedRef<Atom::Insights::FSoundDashboardViewFactory> SoundsDashboard = MakeShared<Atom::Insights::FSoundDashboardViewFactory>();
+		TSharedRef<Atom::Insights::FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<Atom::Insights::FSoundPlotsDashboardViewFactory>();
+		TSharedRef<Atom::Insights::FSubmixDashboardViewFactory> SubmixDashboard = MakeShared<Atom::Insights::FSubmixDashboardViewFactory>();
+
 		//DashboardFactory->RegisterViewFactory(MakeShared<FViewportDashboardViewFactory>());
 		//DashboardFactory->RegisterViewFactory(MakeShared<FMonitorDashboardViewFactory>());
 		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FLogDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FSoundDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FMixerSourceDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAtomEventLogDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(SoundsDashboard);
 		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FVirtualLoopDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FSubmixesDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAudioBusesDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAudioMetersDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(SubmixDashboard);
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAudioBusDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAudioMetersPanelDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(PlotsDashboard);
 		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAudioAnalyzerRackDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FSpatialVisualizerDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAtomDetailsDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAtomSignalFlowDashboardViewFactory>());
 
 		// Modulation
 		RegisterDashboardViewFactory(MakeShared<Atom::Insights::FControlBusDashboardViewFactory>());
 		RegisterDashboardViewFactory(MakeShared<Atom::Insights::FModulationMatrixDashboardViewFactory>());
+
+		PlotsDashboard->InitPlots(SoundsDashboard);
+
+		// Create a template for adding new dashboards to Atom Insights
+		IPluginManager& PluginManager = IPluginManager::Get();
+		const TSharedPtr<const IPlugin> Plugin = PluginManager.FindPlugin(UE_PLUGIN_NAME);
+		if (Plugin.IsValid())
+		{
+			const FText TemplateName = LOCTEXT("TemplateLabel", "Atom Insights Template");
+			const FText TemplateDescription = LOCTEXT("TemplateDesc", "Create a plugin that has all the C++ boilerplate needed to create your own Atom Insights dashboard.");
+			const FString PluginBaseDir = Plugin->GetBaseDir();
+
+			AtomInsightsPluginTemplateDescription = MakeShared<FCriWareAtomInsightsPluginTemplateDescription>(TemplateName, TemplateDescription, PluginBaseDir / TEXT("Templates") / TEXT("Basic"));
+
+			// Register Atom Insights Plugin Template
+			IModularFeatures& ModularFeatures = IModularFeatures::Get();
+
+			ModularFeatures.OnModularFeatureRegistered().AddRaw(this, &FCriWareAtomInsightsEditorModule::OnModularFeatureRegistered);
+			ModularFeatures.OnModularFeatureUnregistered().AddRaw(this, &FCriWareAtomInsightsEditorModule::OnModularFeatureUnregistered);
+
+			if (ModularFeatures.IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+			{
+				OnModularFeatureRegistered(EditorFeatures::PluginsEditor, &ModularFeatures.GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor));
+			}
+		}
+		else
+		{
+			UE_LOG(LogCriWareAtomInsightsEditor, Warning, TEXT("CriWareAtomInsights plugin not found, plugin template for new dashboards will not be registered."));
+		}
 	}
 }
 
@@ -62,6 +107,17 @@ void FCriWareAtomInsightsEditorModule::ShutdownModule()
 {
 	if (!IsRunningCommandlet())
 	{
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+
+		ModularFeatures.OnModularFeatureRegistered().RemoveAll(this);
+		ModularFeatures.OnModularFeatureUnregistered().RemoveAll(this);
+
+		if (ModularFeatures.IsModularFeatureAvailable(EditorFeatures::PluginsEditor))
+		{
+			OnModularFeatureUnregistered(EditorFeatures::PluginsEditor, &ModularFeatures.GetModularFeature<IPluginsEditorFeature>(EditorFeatures::PluginsEditor));
+		}
+
+		AtomInsightsPluginTemplateDescription.Reset();
 		DashboardFactory.Reset();
 	}
 }
@@ -97,6 +153,24 @@ IAtomInsightsTraceModule& FCriWareAtomInsightsEditorModule::GetTraceModule()
 	return InsightsModule.GetTraceModule();
 }
 
+Atom::Insights::FAtomInsightsTimingViewExtender& FCriWareAtomInsightsEditorModule::GetTimingViewExtender()
+{
+	ICriWareAtomInsightsModule& InsightsModule = ICriWareAtomInsightsModule::GetChecked();
+	return InsightsModule.GetTimingViewExtender();
+}
+
+Atom::Insights::FAtomInsightsCacheManager& FCriWareAtomInsightsEditorModule::GetCacheManager()
+{
+	ICriWareAtomInsightsModule& InsightsModule = ICriWareAtomInsightsModule::GetChecked();
+	return InsightsModule.GetCacheManager();
+}
+
+Atom::Insights::FAtomInsightsDetailsSelectionManager& FCriWareAtomInsightsEditorModule::GetDetailsSelectionManager()
+{
+	ICriWareAtomInsightsModule& InsightsModule = ICriWareAtomInsightsModule::GetChecked();
+	return InsightsModule.GetDetailsSelectionManager();
+}
+
 TSharedRef<Atom::Insights::FEditorDashboardFactory> FCriWareAtomInsightsEditorModule::GetDashboardFactory()
 {
 	return DashboardFactory->AsShared();
@@ -121,6 +195,24 @@ void FCriWareAtomInsightsEditorModule::RegisterMenus()
 		.SetGroup(MenuStructure.GetToolsCategory())
 		.SetIcon(Atom::Insights::FSlateStyle::Get().CreateIcon("AtomInsights.Icon.Dashboard"));
 };
+
+void FCriWareAtomInsightsEditorModule::OnModularFeatureRegistered(const FName& Name, IModularFeature* ModularFeature)
+{
+	if (Name == EditorFeatures::PluginsEditor && ModularFeature != nullptr && AtomInsightsPluginTemplateDescription.IsValid())
+	{
+		IPluginsEditorFeature* PluginEditor = static_cast<IPluginsEditorFeature*>(ModularFeature);
+		PluginEditor->RegisterPluginTemplate(AtomInsightsPluginTemplateDescription.ToSharedRef());
+	}
+}
+
+void FCriWareAtomInsightsEditorModule::OnModularFeatureUnregistered(const FName& Name, IModularFeature* ModularFeature)
+{
+	if (Name == EditorFeatures::PluginsEditor && ModularFeature != nullptr && AtomInsightsPluginTemplateDescription.IsValid())
+	{
+		IPluginsEditorFeature* PluginEditor = static_cast<IPluginsEditorFeature*>(ModularFeature);
+		PluginEditor->UnregisterPluginTemplate(AtomInsightsPluginTemplateDescription.ToSharedRef());
+	}
+}
 
 #undef LOCTEXT_NAMESPACE // CriWareAtomInsights
 

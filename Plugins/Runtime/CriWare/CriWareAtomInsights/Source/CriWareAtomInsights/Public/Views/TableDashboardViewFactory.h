@@ -1,19 +1,42 @@
-﻿
+
 #pragma once
 
+#include "Delegates/DelegateCombinations.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
 
-#include "CriWareDefines.h"
+#include "AtomInsightsTypes.h"
 
 #include "AtomInsightsDataSource.h"
 #include "Views/DashboardViewFactory.h"
 
+#define CRI_API CRIWAREATOMINSIGHTS_API
+
 namespace Atom::Insights
 {
-	class CRIWAREATOMINSIGHTS_API IObjectDashboardEntry : public IDashboardDataViewEntry
+	template <typename ItemType>
+	class SScrollableListView : public SListView<ItemType>
+	{
+	public:
+		void Construct(const typename SListView<ItemType>::FArguments& InArgs)
+		{
+			SListView<ItemType>::Construct(InArgs);
+		}
+
+		virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			OnMouseWheelDetected.Broadcast();
+
+			return SListView<ItemType>::OnMouseWheel(MyGeometry, MouseEvent);
+		}
+
+		DECLARE_MULTICAST_DELEGATE(FOnMouseWheel);
+		FOnMouseWheel OnMouseWheelDetected;
+	};
+
+	class  IObjectDashboardEntry : public IDashboardDataViewEntry
 	{
 	public:
 		virtual ~IObjectDashboardEntry() = default;
@@ -23,14 +46,14 @@ namespace Atom::Insights
 		virtual UObject* GetObject() = 0;
 	};
 
-	struct CRIWAREATOMINSIGHTS_API FSoundAssetDashboardEntry : public IObjectDashboardEntry
+	struct FSoundAssetDashboardEntry : public IObjectDashboardEntry
 	{
 		virtual ~FSoundAssetDashboardEntry() = default;
 
-		virtual FText GetDisplayName() const override;
-		virtual const UObject* GetObject() const override;
-		virtual UObject* GetObject() override;
-		virtual bool IsValid() const override;
+		CRI_API virtual FText GetDisplayName() const override;
+		CRI_API virtual const UObject* GetObject() const override;
+		CRI_API virtual UObject* GetObject() override;
+		CRI_API virtual bool IsValid() const override;
 
 		FAtomRuntimeId RuntimeID = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
@@ -40,16 +63,19 @@ namespace Atom::Insights
 		FLinearColor Color = FLinearColor::MakeRandomColor();
 	};
 
-	class CRIWAREATOMINSIGHTS_API FTraceTableDashboardViewFactory : public FTraceDashboardViewFactoryBase, public TSharedFromThis<FTraceTableDashboardViewFactory>
+	class FTraceTableDashboardViewFactory : public FTraceDashboardViewFactoryBase, public TSharedFromThis<FTraceTableDashboardViewFactory>
 	{
 	public:
-		FTraceTableDashboardViewFactory();
-		virtual ~FTraceTableDashboardViewFactory();
+		CRI_API FTraceTableDashboardViewFactory();
+		CRI_API virtual ~FTraceTableDashboardViewFactory();
 
 	protected:
 		struct SRowWidget : public SMultiColumnTableRow<TSharedPtr<IDashboardDataViewEntry>>
 		{
-			SLATE_BEGIN_ARGS(SRowWidget) { }
+			SLATE_BEGIN_ARGS(SRowWidget)
+				: _Style(nullptr)
+				{}
+				SLATE_STYLE_ARGUMENT(FTableRowStyle, Style)
 			SLATE_END_ARGS()
 
 			void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<IDashboardDataViewEntry> InData, TSharedRef<FTraceTableDashboardViewFactory> InFactory);
@@ -60,10 +86,10 @@ namespace Atom::Insights
 		};
 
 	public:
-		virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column);
-		virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
-		virtual void RefreshFilteredEntriesListView();
+		CRI_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column);
+		CRI_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
+		CRI_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		CRI_API virtual void RefreshFilteredEntriesListView();
 
 		enum class EProcessReason : uint8
 		{
@@ -73,7 +99,7 @@ namespace Atom::Insights
 		};
 
 	protected:
-		void Tick(float InElapsed);
+		CRI_API void Tick(float InElapsed);
 
 		template<typename TableProviderType>
 		bool FilterEntries(TFunctionRef<bool(const IDashboardDataViewEntry&)> IsFiltered)
@@ -121,6 +147,30 @@ namespace Atom::Insights
 			return false;
 		}
 
+		template <typename TDataViewEntry>
+		void SortByPredicate(TFunctionRef<bool(const TDataViewEntry&, const TDataViewEntry&)> Predicate)
+		{
+			auto SortDashboardEntries = [this](const TSharedPtr<IDashboardDataViewEntry>& First, const TSharedPtr<IDashboardDataViewEntry>& Second, TFunctionRef<bool(const TDataViewEntry&, const TDataViewEntry&)> Predicate_Internal)
+				{
+					return Predicate_Internal(CastEntry<TDataViewEntry>(*First), CastEntry<TDataViewEntry>(*Second));
+				};
+
+			if (SortMode == EColumnSortMode::Ascending)
+			{
+				DataViewEntries.Sort([&SortDashboardEntries, &Predicate](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
+				{
+					return SortDashboardEntries(A, B, Predicate);
+				});
+			}
+			else if (SortMode == EColumnSortMode::Descending)
+			{
+				DataViewEntries.Sort([&SortDashboardEntries, &Predicate](const TSharedPtr<IDashboardDataViewEntry>& A, const TSharedPtr<IDashboardDataViewEntry>& B)
+				{
+					return SortDashboardEntries(B, A, Predicate);
+				});
+			}
+		}
+
 #if WITH_EDITOR
 		virtual bool IsDebugDrawEnabled() const { return false; }
 		virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, FAtomRuntimeId RuntimeID) const { }
@@ -130,22 +180,42 @@ namespace Atom::Insights
 		{
 			const FText DisplayName;
 			const TFunction<FText(const IDashboardDataViewEntry&)> GetDisplayValue;
+			const TFunction<FName(const IDashboardDataViewEntry&)> GetIconName;
 			bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;
 			const EHorizontalAlignment Alignment = HAlign_Left;
+			const TFunction<FLinearColor(const IDashboardDataViewEntry&)> GetIconColor = nullptr;
+			const TFunction<FText(const IDashboardDataViewEntry&)> GetIconTooltip = nullptr;
 			const TFunction<FSlateColor(const IDashboardDataViewEntry&)> GetDisplayColor;
 		};
 
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
 		virtual void ProcessEntries(EProcessReason Reason) = 0;
 
-		const FText& GetSearchFilterText() const;
+		CRI_API const FText& GetSearchFilterText() const;
 
 		virtual void SortTable() = 0;
+		virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
-		virtual TSharedPtr<SWidget> OnConstructContextMenu();
-		virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);
-		virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
+		virtual void OnHiddenColumnsListChanged() {}
+
+		virtual TSharedPtr<SWidget> CreateFilterBarButtonWidget() { return nullptr; }
+		virtual TSharedRef<SWidget> CreateFilterBarWidget() { return SNullWidget::NullWidget; }
+
+		CRI_API virtual TSharedRef<SWidget> CreateSettingsButtonWidget();
+		virtual TSharedRef<SWidget> OnGetSettingsMenuContent() { return SNullWidget::NullWidget; }
+		virtual FText OnGetSettingsMenuToolTip() { return FText::GetEmpty(); }
+
+		CRI_API virtual TSharedPtr<SWidget> OnConstructContextMenu();
+		CRI_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);
+		virtual bool ClearSelectionOnClick() const { return false; }
+
+		virtual bool EnableHorizontalScrollBox() const { return true; }
+		virtual void OnListViewScrolled(double InScrollOffset) {}
+		virtual void OnFinishedScrolling() {}
+
+		virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
+		CRI_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
 
 		EProcessReason UpdateFilterReason = EProcessReason::None;
 		FTSTicker::FDelegateHandle TickerHandle;
@@ -157,43 +227,46 @@ namespace Atom::Insights
 
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
-		TSharedPtr<SListView<TSharedPtr<IDashboardDataViewEntry>>> FilteredEntriesListView;
+		TSharedPtr<SScrollableListView<TSharedPtr<IDashboardDataViewEntry>>> FilteredEntriesListView;
+		TSharedPtr<SWidget> FilterBarButton;
 
 		FName SortByColumn;
 		EColumnSortMode::Type SortMode = EColumnSortMode::None;
 
 	private:
-		TSharedRef<SHeaderRow> MakeHeaderRowWidget();
-		void SetSearchBoxFilterText(const FText& NewText);
+		CRI_API TSharedRef<SHeaderRow> MakeHeaderRowWidget();
+		CRI_API void SetSearchBoxFilterText(const FText& NewText);
 
-		EColumnSortMode::Type GetColumnSortMode(const FName InColumnId) const;
-		void RequestSort();
-		void OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode);
+		CRI_API EColumnSortMode::Type GetColumnSortMode(const FName InColumnId) const;
+		CRI_API void RequestSort();
+		CRI_API void OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode);
+
+		TSharedRef<SWidget> CreateHorizontalScrollBox();
 
 		TSharedPtr<SSearchBox> SearchBoxWidget;
 		FText SearchBoxFilterText;
 	};
 
-	class CRIWAREATOMINSIGHTS_API FTraceObjectTableDashboardViewFactory : public FTraceTableDashboardViewFactory
+	class FTraceObjectTableDashboardViewFactory : public FTraceTableDashboardViewFactory
 	{
 	public:
 		virtual ~FTraceObjectTableDashboardViewFactory() = default;
 
-		virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column) override;
-		virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const override;
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		CRI_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column) override;
+		CRI_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const override;
+		CRI_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		CRI_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 
 	protected:
 #if WITH_EDITOR
-		virtual TSharedRef<SWidget> MakeAssetMenuBar() const;
-#endif // WITH_EDITOR
+		CRI_API virtual TSharedRef<SWidget> MakeAssetMenuBar() const;
 
-	private:
-#if WITH_EDITOR
-		TArray<UObject*> GetSelectedEditableAssets() const;
+		CRI_API TArray<UObject*> GetSelectedEditableAssets() const;
 
-		bool OpenAsset() const;
-		bool BrowseToAsset() const;
+		CRI_API bool OpenAsset() const;
+		CRI_API bool BrowseToAsset() const;
 #endif // WITH_EDITOR
 	};
 } // namespace
+
+#undef CRI_API

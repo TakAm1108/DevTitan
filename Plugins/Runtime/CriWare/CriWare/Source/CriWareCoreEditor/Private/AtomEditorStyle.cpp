@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -78,6 +78,8 @@ FName FAtomEditorStyle::AtomStyleName = "AtomEditorStyle";
 FAtomEditorStyle::FAtomEditorStyle()
 	: FSlateStyleSet(AtomStyleName)
 {
+	SetParentStyleName(FAppStyle::GetAppStyleSetName());
+
 	const FVector2D Icon16(16.0f, 16.0f);
 	const FVector2D Icon64(64.0f, 64.0f);
 	const FVector2D Icon20(20.0f, 20.0f);

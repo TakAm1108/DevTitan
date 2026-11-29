@@ -21,27 +21,23 @@ float FAtomVolumeFader::AlphaToVolume(float InAlpha, EAtomFaderCurve InCurve)
 	{
 		return InAlpha;
 	}
-	break;
 
 	case EAtomFaderCurve::SCurve:
 	{
 		float Volume = 0.5f * Atom::FastSin(PI * InAlpha - HALF_PI) + 0.5f;
 		return FMath::Max(0.0f, Volume);
 	}
-	break;
 
 	case EAtomFaderCurve::Sin:
 	{
 		float Volume = Atom::FastSin(HALF_PI * InAlpha);
 		return FMath::Max(0.0f, Volume);
 	}
-	break;
 
 	case EAtomFaderCurve::Logarithmic:
 	{
 		return Atom::ConvertToLinear(InAlpha);
 	}
-	break;
 
 	default:
 	{
@@ -134,13 +130,11 @@ float FAtomVolumeFader::GetTargetVolume() const
 	{
 		return Target;
 	}
-	break;
 
 	case EAtomFaderCurve::Logarithmic:
 	{
 		return Atom::ConvertToLinear(Target);
 	}
-	break;
 
 	default:
 	{

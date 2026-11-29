@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI File System
  * Module   : Library User's Header for Android
- * File     : cri_file_system_android.h
+ * File     : cri_le_file_system_android.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_file_system_android.h
+ *	\file		cri_le_file_system_android.h
  */
 
 /* 多重定義防止					*/
@@ -55,18 +55,6 @@
 extern "C" {
 #endif
 
-
-
-
-
-
-
-
-/* 
- * 本関数は旧仕様の関数で、互換性のため残してあります。
- * criFs_EnableAssetsAccess_ANDROIDの方をお使い下さい。
- */
-
 /*JP
  * \brief Androidプロジェクト内のassetsフォルダーに対するアクセスの有効化
  * \ingroup FSLIB_CRIFS_ANDROID
@@ -75,7 +63,7 @@ extern "C" {
  * \return	CriError	エラーコード
  * \par 説明:
  * assetフォルダーへのアクセスを有効化します。<br>
- * アクセスが終了した場合、 ::criFs_DisableAssetsAccess_ANDROID関数 を呼び出してください。
+ * アクセスが終了した場合、 ::criFs_DisableAssetsAccess_ANDROID 関数 を呼び出してください。
  * \attention:
  * 本関数を呼び出す前に、CRI File Systemライブラリの初期化が完了済みである事を確認して下さい。<br>
  */

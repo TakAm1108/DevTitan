@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -45,6 +45,9 @@ bool FAtomCueSheetResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 		OnLoadCompletedEvent.Add(OnLoadCompleted, CallbackThread);
 	}
 
+	// Lock from the status check to the task creation so the same cue sheet is not loaded twice.
+	FScopeLock Lock(&LoadTaskLock);
+
 	// check resource load status
 	if (OnLoadCompletedEvent.WasBroadcasted())
 	{
@@ -52,7 +55,7 @@ bool FAtomCueSheetResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 		return false;
 	}
 
-	if (IsAsyncLoading())
+	if (LoadTask) // a load task exists, finished or not
 	{
 		return false;
 	}
@@ -182,7 +185,20 @@ bool FAtomCueSheetResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 				FCriAtomExAcbPtr ExAcb;
 				if (FsBinderStatus == CRIFSBINDER_STATUS_COMPLETE)
 				{
+#if CRIWARE_USE_ATOM_MONITOR
+					CriSint32 WorkSize = FCriWareApi::criAtomExAcb_CalculateWorkSizeForLoadAcbFile(FsBinderAcb, SectionName, nullptr, nullptr);
+
+					SetResourceWork(WorkSize);
+					if (ResourceWork == nullptr)
+					{
+						OnLoadCompletedEvent.Broadcast(EAtomResourceLoadResult::Interrupted);
+						return;
+					}
+
+					ExAcb = MakeCriHandle(FCriWareApi::criAtomExAcb_LoadAcbFile(FsBinderAcb, SectionName, nullptr, nullptr, ResourceWork, WorkSize));
+#else
 					ExAcb = MakeCriHandle(FCriWareApi::criAtomExAcb_LoadAcbFile(FsBinderAcb, SectionName, nullptr, nullptr, nullptr, 0));
+#endif
 				}
 
 				if (!ExAcb.Get())
@@ -211,6 +227,8 @@ bool FAtomCueSheetResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 					bInitResource = true;
 				}
 
+				int32 AcbSize = Size;
+
 #if WITH_EDITOR // actually atom need a writable memory so we have to ensure an extra copy even in Game.
 				// test try to get an unique data for unique resource (atom cannot have concurency acces to same memory)
 				if (Scope == EAtomResourceScope::Unique)
@@ -219,13 +237,18 @@ bool FAtomCueSheetResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 					auto RawData = CueSheet->GetRawData();
 
 					check(!LocalData);
+#if CRIWARE_USE_ATOM_MONITOR
+					// Extra work for in-game preview, appended after the ACB data
+					AcbSize += FMath::Max(0, FCriWareApi::criAtomExAcf_GetExtraWorkSizeForLoadAcbData());
+#endif
+					LocalData = (uint8*)FMemory::Malloc(AcbSize);
 					RawData->GetCopy((void**)&LocalData, true);
 					ResourceData = LocalData;
 				}
 
 				if (ResourceData)
 				{
-					ExAcb = MakeCriHandle(FCriWareApi::criAtomExAcb_LoadAcbData((void*)ResourceData, Size, nullptr, nullptr, nullptr, 0));
+					ExAcb = MakeCriHandle(FCriWareApi::criAtomExAcb_LoadAcbData((void*)ResourceData, AcbSize, nullptr, nullptr, nullptr, 0));
 				}
 
 				if (!ExAcb.Get())
@@ -272,6 +295,7 @@ void FAtomCueSheetResource::Unload()
 	{
 		CriResource.Reset();
 	}
+	ReleaseResourceWork();
 	FsBinder.Reset();
 	ReleaseFsBinderWork();
 	bIsStreamed = false;
@@ -368,7 +392,7 @@ static void LoadCueInfo(const FCriAtomExAcbPtr& ExAcbResource, const CriAtomExCu
 	CueInfo.bIgnorePlayerParameters = (AtomExCueInfo.ignore_player_parameter == 1);
 
 	// Duration (ms -> ticks)
-	CueInfo.Duration = AtomExCueInfo.length >= 0 ? FTimespan(AtomExCueInfo.length * 10000UL) : FTimespan::FromSeconds(INDEFINITELY_LOOPING_DURATION);
+	CueInfo.Duration = AtomExCueInfo.length >= 0 ? FTimespan(AtomExCueInfo.length * 10000UL) : FTimespan::FromSeconds(ATOM_INDEFINITELY_LOOPING_DURATION);
 
 	// Volume and pitch
 	CueInfo.Volume = Atom::ConvertToDecibels(AtomExCueInfo.volume);
@@ -430,6 +454,10 @@ static void LoadCueInfo(const FCriAtomExAcbPtr& ExAcbResource, const CriAtomExCu
 	CueInfo.AttenuationDistance.DopplerFactor = AtomExCueInfo.pos3d_info.doppler_factor;
 	CueInfo.AttenuationDistance.SourceRadius = AtomExCueInfo.pos3d_info.source_radius / DistanceFactorToApply;
 	CueInfo.AttenuationDistance.InteriorDistance = AtomExCueInfo.pos3d_info.interior_distance / DistanceFactorToApply;
+	/*CueInfo.AttenuationDistance.Extents = FVector(
+		AtomExCueInfo.pos3d_info.cuboid_extent.depth / DistanceFactorToApply,
+		AtomExCueInfo.pos3d_info.cuboid_extent.width / DistanceFactorToApply,
+		AtomExCueInfo.pos3d_info.cuboid_extent.height / DistanceFactorToApply);*/
 
 	// AISACControlName list
 	CueInfo.AisacControls.Reset();

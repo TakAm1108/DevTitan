@@ -1,0 +1,44 @@
+
+#pragma once
+
+#include "Templates/SharedPointer.h"
+
+#include "Views/DashboardViewFactory.h"
+#include "Views/SoundPlotsWidgetView.h"
+
+#define CRI_API CRIWAREATOMINSIGHTS_API
+
+namespace Atom::Insights
+{
+	class FSoundDashboardViewFactory;
+	class IDashboardDataTreeViewEntry;
+
+	class FSoundPlotsDashboardViewFactory : public IDashboardViewFactory, public TSharedFromThis<FSoundPlotsDashboardViewFactory>
+	{
+	public:
+		virtual ~FSoundPlotsDashboardViewFactory() = default;
+
+		CRI_API virtual FName GetName() const override;
+		CRI_API virtual FText GetDisplayName() const override;
+		CRI_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
+		CRI_API virtual FSlateIcon GetIcon() const override;
+		CRI_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+
+		CRI_API void InitPlots(const TSharedRef<FSoundDashboardViewFactory> SoundsDashboard);
+
+	private:
+		TSharedPtr<FSoundPlotsWidgetView> PlotsWidget;
+
+		void ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries, const bool bForceUpdate = false);
+
+		void UpdatePlotVisibility(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries);
+		void UpdatePlotSelection(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries);
+
+		FDelegateHandle OnUpdatePlotVisibility;
+		FDelegateHandle OnUpdatePlotSelection;
+
+		FDelegateHandle OnProcessPlotData;
+	};
+} // namespace
+
+#undef CRI_API

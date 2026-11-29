@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include <atomic>
@@ -8,28 +8,45 @@
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
+#if WITH_EDITOR
+#include "ProfilingDebugging/TraceAuxiliary.h"
+#endif // WITH_EDITOR
 
-#include "Atom/Atom.h"
-#include "Atom/AtomRuntimeManager.h"
+#include "AtomInsightsTypes.h"
 #include "ICriWareAtomInsightsModule.h"
 #include "IAtomInsightsTraceModule.h"
 #include "Messages/AnalyzerMessageQueue.h"
+#include "Cache/AtomInsightsCacheManager.h"
+#include "Cache/IAtomCachedMessage.h"
+#if WITH_EDITOR
+#include "Atom/AtomRuntimeManager.h"
+#endif // WITH_EDITOR
+
+#define CRI_API CRIWAREATOMINSIGHTS_API
 
 namespace Atom::Insights
 {
-	class CRIWAREATOMINSIGHTS_API FTraceProviderBase : public TraceServices::IProvider, public TraceServices::IEditableProvider
+	enum class ECacheAndProcess;
+
+	class FTraceProviderBase : public TraceServices::IProvider, public TraceServices::IEditableProvider
 	{
 	public:
 
 		FTraceProviderBase() = delete;
-		explicit FTraceProviderBase(FName InName);
+		CRI_API explicit FTraceProviderBase(FName InName);
 
-		virtual ~FTraceProviderBase();
+		CRI_API virtual ~FTraceProviderBase();
 
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) = 0;
-		FName GetName() const;
+		CRI_API FName GetName() const;
 
 		virtual void Reset()
+		{
+			LastUpdateID = 0;
+			LastMessageID = 0;
+		}
+
+		virtual void OnTraceChannelsEnabled()
 		{
 			LastUpdateID = 0;
 			LastMessageID = 0;
@@ -68,24 +85,33 @@ namespace Atom::Insights
 
 #if !WITH_EDITOR
 		virtual void InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession) {}
-		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) { ++LastMessageId; };
 #endif // !WITH_EDITOR
 
-	protected:
+		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) { ++LastMessageID; };
+		virtual void OnTimeControlMethodReset() {};
 
-		class CRIWAREATOMINSIGHTS_API FTraceAnalyzerBase : public UE::Trace::IAnalyzer
+		CRI_API ECacheAndProcess GetMessageCacheAndProcessingStatus() const;
+		CRI_API void ResetMessageProcessType();
+
+	protected:
+		class FTraceAnalyzerBase : public UE::Trace::IAnalyzer
 		{
 		public:
 
-			FTraceAnalyzerBase(TSharedRef<FTraceProviderBase> InProvider);
+			CRI_API FTraceAnalyzerBase(TSharedRef<FTraceProviderBase> InProvider);
 			virtual ~FTraceAnalyzerBase() = default;
 
-			virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
+			CRI_API virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 
 		protected:
+			CRI_API virtual bool OnEventSuccess(uint16 RouteID, EStyle Style, const FOnEventContext& Context);
+			CRI_API virtual bool OnEventFailure(uint16 RouteID, EStyle Style, const FOnEventContext& Context);
 
-			virtual bool OnEventSuccess(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
-			virtual bool OnEventFailure(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+			// Override in derived to handle incoming trace messages
+			CRI_API virtual bool OnHandleEvent(uint16 RouteID, EStyle Style, const FOnEventContext& Context) = 0;
+
+			CRI_API bool ShouldIgnoreNewEvents() const;
+			CRI_API virtual bool ShouldProcessNewEvents() const;
 
 			template <typename TProviderType>
 			TProviderType& GetProvider()
@@ -93,9 +119,64 @@ namespace Atom::Insights
 				return *StaticCastSharedRef<TProviderType>(Provider);
 			}
 
+			template <typename TProviderType>
+			const TProviderType& GetProvider() const
+			{
+				return *StaticCastSharedRef<TProviderType>(Provider);
+			}
+
+			// Will cache a message, and add it to the provided OutMessageQueue for processing
+			template <TIsAtomCacheableMessage T>
+			void CacheMessage(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
+			{
+				TSharedPtr<T> Message = MakeShared<T>(Context);
+				AddMessageToCache(MoveTemp(Message), OutMessageQueue);
+			}
+
+			// Will only add the message to the provided OutMessageQueue for processing, leaving the cache
+			// untouched. Use for messages another provider already caches, as the cache is shared: caching
+			// them again would store the same message twice.
+			template <typename T>
+			void AddMessageToQueue(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
+			{
+				if (ShouldProcessNewEvents())
+				{
+					OutMessageQueue.Enqueue(T(Context));
+				}
+			}
+
 		private:
+			CRI_API virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
+
+			bool HandleChannelAnnounceEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+			bool HandleChannelToggleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+
+			template <TIsAtomCacheableMessage T>
+			void AddMessageToCache(TSharedPtr<T>&& Message, TAnalyzerMessageQueue<T>& OutMessageQueue)
+			{
+				CacheManager.AddMessageToCache(Message);
+
+				if (ShouldProcessNewEvents())
+				{
+					T MessageCopy = *Message;
+					OutMessageQueue.Enqueue(MoveTemp(MessageCopy));
+				}
+			}
 
 			TSharedRef<FTraceProviderBase> Provider;
+			FAtomInsightsCacheManager& CacheManager;
+
+			enum : uint16
+			{
+				RouteID_ChannelAnnounce = TNumericLimits<uint16>::Max() - 1u,
+				RouteID_ChannelToggle = TNumericLimits<uint16>::Max()
+			};
+
+			TOptional<uint32> AtomChannelID;
+			TOptional<uint32> AtomMixerChannelID;
+
+			bool bAtomChannelIsEnabled = false;
+			bool bAtomMixerChannelIsEnabled = false;
 		};
 
 		uint64 GetLastMessageID() const
@@ -103,11 +184,12 @@ namespace Atom::Insights
 			return LastMessageID;
 		}
 
+		CRI_API virtual bool IsMessageProcessingPaused() const;
+
 		uint64 LastUpdateID = 0;
 		bool bForceUpdate = false;
 
 	private:
-
 		std::atomic<uint64> LastMessageID { 0 };
 		FName Name;
 
@@ -170,15 +252,25 @@ namespace Atom::Insights
 			const ICriWareAtomInsightsModule& AtomInsightsModule = ICriWareAtomInsightsModule::GetEditorChecked();
 			const FAtomRuntimeId AtomRuntimeID = AtomInsightsModule.GetRuntimeID();
 #else
-			const ICriWareAtomInsightsModule& AtomInsightsModule = ICriWareAtomInsightsModule::GetChecked();
-			const FAtomRuntimeId AtomRuntimeID = AtomInsightsModule.GetRuntimeID();
+			const FAtomRuntimeId AtomRuntimeID = GetAtomRuntimeIDFromRuntimeDataMap();
 #endif // WITH_EDITOR
 
 			return RuntimeDataMap.Find(AtomRuntimeID);
 		}
 
-	protected:
+		virtual void ClearActiveAtomRuntimeEntries()
+		{
+#if WITH_EDITOR
+			const ICriWareAtomInsightsModule& AtomInsightsModule = ICriWareAtomInsightsModule::GetEditorChecked();
+			const FAtomRuntimeId AtomRuntimeID = AtomInsightsModule.GetRuntimeID();
+#else
+			const FAtomRuntimeId AtomRuntimeID = GetAtomRuntimeIDFromRuntimeDataMap();
+#endif // WITH_EDITOR
 
+			RuntimeDataMap.Remove(AtomRuntimeID);
+		}
+
+	protected:
 		using Super = TRuntimeDataMapTraceProvider<EntryKey, EntryType>;
 
 		TMap<FAtomRuntimeId, FRuntimeData> RuntimeDataMap;
@@ -187,6 +279,12 @@ namespace Atom::Insights
 		{
 			RuntimeDataMap.Empty();
 			FTraceProviderBase::Reset();
+		}
+
+		virtual void OnTraceChannelsEnabled() override
+		{
+			RuntimeDataMap.Empty();
+			FTraceProviderBase::OnTraceChannelsEnabled();
 		}
 
 		template <typename TMsgType>
@@ -235,8 +333,7 @@ namespace Atom::Insights
 			const ICriWareAtomInsightsModule& AtomInsightsModule = ICriWareAtomInsightsModule::GetEditorChecked();
 			const FAtomRuntimeId AtomRuntimeID = AtomInsightsModule.GetRuntimeID();
 #else
-			const ICriWareAtomInsightsModule& AtomInsightsModule = ICriWareAtomInsightsModule::GetChecked();
-			const FAtomRuntimeId AtomRuntimeID = AtomInsightsModule.GetRuntimeID();
+			const FAtomRuntimeId AtomRuntimeID = GetAtomRuntimeIDFromRuntimeDataMap();
 #endif // WITH_EDITOR
 
 			return RuntimeDataMap.Find(AtomRuntimeID);
@@ -267,6 +364,25 @@ namespace Atom::Insights
 			InEntryMutator(Entry);
 		}
 
+#if !WITH_EDITOR
+		const uint32 GetAtomRuntimeIDFromRuntimeDataMap() const
+		{
+			// In Atom Insights for Unreal Insights we don't have access to the Atom Runtime Manager, 
+			// we need to extract the AtomRuntimeID from the already recorded trace info stored in RuntimeDataMap
+			uint32 AtomRuntimeID = 1; // 1 is the default Atom runtime ID
+
+			for (const auto& [RuntimeID, RuntimeData] : RuntimeDataMap)
+			{
+				if (RuntimeID > AtomRuntimeID)
+				{
+					AtomRuntimeID = RuntimeID;
+				}
+			}
+
+			return AtomRuntimeID;
+		}
+#endif // !WITH_EDITOR
+
 	private:
 
 #if WITH_EDITOR
@@ -274,7 +390,8 @@ namespace Atom::Insights
 		{
 			FTraceAuxiliary::OnTraceStarted.AddRaw(this, &TRuntimeDataMapTraceProvider::OnTraceStarted);
 			FTraceAuxiliary::OnTraceStopped.AddRaw(this, &TRuntimeDataMapTraceProvider::OnTraceStopped);
-			FAtomRuntimeManagerDelegates::OnAtomRuntimeDestroyed.AddRaw(this, &TRuntimeDataMapTraceProvider::OnAtomRuntimeDestroyed);
+			FAtomRuntimeManagerDelegates::OnAtomRuntimeCreated.AddRaw(this, &TRuntimeDataMapTraceProvider::OnAtomRuntimeCreated);
+			//FAtomRuntimeManagerDelegates::OnAtomRuntimeDestroyed.AddRaw(this, &TRuntimeDataMapTraceProvider::OnAtomRuntimeDestroyed);
 		}
 
 		void UnregisterDelegates()
@@ -292,17 +409,36 @@ namespace Atom::Insights
 		void OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
 		{
 			bIsTraceActive = false;
-			Reset();
 		}
 
-		void OnAtomRuntimeDestroyed(FAtomRuntimeId InRuntimeID)
+		void OnAtomRuntimeCreated(FAtomRuntimeId InRuntimeID)
 		{
-			RuntimeDataMap.Remove(InRuntimeID);
+			// Check if old audio device data needs to be removed from DeviceDataMap
+			if (const FAtomRuntimeManager* RuntimeManager = FAtomRuntimeManager::Get())
+			{
+				for (auto It = RuntimeDataMap.CreateIterator(); It; ++It)
+				{
+					if (!RuntimeManager->IsValidAtomRuntime(It.Key()))
+					{
+						It.RemoveCurrent();
+					}
+				}
+			}
 		}
 
+		//void OnAtomRuntimeDestroyed(FAtomRuntimeId InRuntimeID)
+		//{
+		//	RuntimeDataMap.Remove(InRuntimeID);
+		//	Reset();
+		//}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 		bool bIsTraceActive = false;
 #endif // WITH_EDITOR
 
 		FTSTicker::FDelegateHandle TickerHandle;
 	};
 } // namespace
+
+#undef CRI_API

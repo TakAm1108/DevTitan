@@ -1,0 +1,13 @@
+
+#include "Settings/AtomSoundDashboardSettings.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AtomSoundDashboardSettings)
+
+#if WITH_EDITOR
+
+FAtomSoundDashboardSettings::FOnReadSoundDashboardSettings FAtomSoundDashboardSettings::OnReadSettings;
+FAtomSoundDashboardSettings::FOnWriteSoundDashboardSettings FAtomSoundDashboardSettings::OnWriteSettings;
+FAtomSoundDashboardSettings::FOnRequestReadSoundDashboardSettings FAtomSoundDashboardSettings::OnRequestReadSettings;
+FAtomSoundDashboardSettings::FOnRequestWriteSoundDashboardSettings FAtomSoundDashboardSettings::OnRequestWriteSettings;
+
+#endif // WITH_EDITOR

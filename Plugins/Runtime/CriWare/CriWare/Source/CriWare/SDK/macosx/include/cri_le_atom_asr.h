@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -631,10 +631,26 @@
 #define CRIATOMEXASR_COMPRESSOR_PARAMETER_SPLIT_EQ_QUALITY_FACTOR		(8)
 
 /*JP
+ * \brief サイドチェイン信号のミックス比率
+ * \par 説明:
+ * サイドチェイン信号と、元のバスの信号をミックスする比率を指定します。
+ * 1.0fでサイドチェイン信号のみ、0.0fで元のバスの信号のみを使用します。
+ */
+#define CRIATOMEXASR_COMPRESSOR_PARAMETER_SIDECHAIN_MIX_RATIO			(9)
+
+/*JP
+ * \brief サイドチェイン信号のゲイン
+ * \par 説明:
+ * サイドチェイン信号を増幅する比率を設定します。
+ * デフォルトでは1.0fが指定されています。
+ */
+#define CRIATOMEXASR_COMPRESSOR_PARAMETER_SIDECHAIN_GAIN				(10)
+
+/*JP
  * \brief コンプレッサーのパラメーター数
  * \ingroup CRIATOMASR_DSP_PARAM_COMPRESSOR
  */
-#define CRIATOMEXASR_COMPRESSOR_NUM_PARAMETERS							(9)
+#define CRIATOMEXASR_COMPRESSOR_NUM_PARAMETERS							(11)
 
 /*JP
  * \brief スプリットEQを使用しない際の設定値
@@ -745,11 +761,27 @@
 #define CRIATOMEXASR_LIMITER_PARAMETER_TYPE								(5)
 
 /*JP
+ * \brief サイドチェイン信号のミックス比率
+ * \par 説明:
+ * サイドチェイン信号と、元のバスの信号をミックスする比率を指定します。
+ * 1.0fでサイドチェイン信号のみ、0.0fで元のバスの信号のみを使用します。
+ */
+#define CRIATOMEXASR_LIMITER_PARAMETER_SIDECHAIN_MIX_RATIO			(6)
+
+/*JP
+ * \brief サイドチェイン信号のゲイン
+ * \par 説明:
+ * サイドチェイン信号を増幅する比率を設定します。
+ * デフォルトでは1.0fが指定されています。
+ */
+#define CRIATOMEXASR_LIMITER_PARAMETER_SIDECHAIN_GAIN				(7)
+
+/*JP
  * \brief リミッターのパラメーター数
  * \ingroup CRIATOMASR_DSP_PARAM_COMPRESSOR
  */
-#define CRIATOMEXASR_LIMITER_NUM_PARAMETERS								(6)
-
+#define CRIATOMEXASR_LIMITER_NUM_PARAMETERS								(8)
+																	
 /*JP
  * \brief リミッターを自分自身の振幅計測結果により動作させる際の設定値
  * \ingroup CRIATOMASR_DSP_PARAM_COMPRESSOR
@@ -791,6 +823,100 @@
  * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
  */
 #define CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS_FOR_COMPRESSOR	(5)
+
+/*JP
+ * \brief マルチバンドコンプレッサーのコンプレッサー部パラメータ数
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS \
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_BANDS * CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS_FOR_COMPRESSOR)
+
+/*JP
+ * \brief スレッショルド
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_THRESHOLD(band_index)	\
+		CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS_FOR_COMPRESSOR * (band_index) + 0
+
+/*JP
+ * \brief レシオ
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_RATIO(band_index)	\
+		CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS_FOR_COMPRESSOR * (band_index) + 1
+
+/*JP
+ * \brief アタック時間[ms]
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_ATTACK_TIME_MS(band_index)	\
+		CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS_FOR_COMPRESSOR * (band_index) + 2
+
+/*JP
+ * \brief リリース時間[ms]
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_RELEASE_TIME_MS(band_index)	\
+		CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS_FOR_COMPRESSOR * (band_index) + 3
+
+/*JP
+ * \brief 最大出力ゲイン[振幅]
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_OUTPUT_GAIN(band_index)	\
+		CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS_FOR_COMPRESSOR * (band_index) + 4
+
+/*JP
+ * \brief サラウンドリンクの強さ
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_SURROUND_LINK	\
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 0)
+
+/*JP
+ * \brief クロスオーバー周波数
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_CROSSOVER_FREQUENCY_1	\
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 1)
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_CROSSOVER_FREQUENCY_2	\
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 2)
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_CROSSOVER_FREQUENCY_3	\
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 3)
+
+/*JP
+ * \brief ミュート指定
+ * \par 説明:
+ * 指定帯域の出力をミュートするかどうか指定します。
+ * 非0値を指定するとバンドの出力がミュートされます。
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_IS_MUTED(band_index)	\
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 4 + (band_index))
+
+/*JP
+ * \brief サイドチェイン信号のミックス比率
+ * \par 説明:
+ * サイドチェイン信号と、元のバスの信号をミックスする比率を指定します。
+ * 1.0fでサイドチェイン信号のみ、0.0fで元のバスの信号のみを使用します。
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_SIDECHAIN_MIX_RATIO \
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 8)
+
+/*JP
+ * \brief サイドチェイン信号のゲイン
+ * \par 説明:
+ * サイドチェイン信号を増幅する比率を設定します。
+ * デフォルトでは1.0fが指定されています。
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_PARAMETER_SIDECHAIN_GAIN \
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 9)
+
+/*JP
+ * \brief マルチバンドコンプレッサーの動作時パラメーター数
+ * \ingroup CRIATOMASR_DSP_PARAM_MULTIBAND_COMPRESSOR
+ */
+#define CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_PARAMETERS  \
+	(CRIATOMEXASR_MULTIBAND_COMPRESSOR_NUM_COMPRESSOR_PARAMETERS + 10)
 
 /*JP
  * \defgroup CRIATOMASR_DSP_PARAM_DELAY ディレイ・エコー・マルチタップディレイのパラメーター
@@ -2168,6 +2294,7 @@
 #define criAtomExAsrRackSpatialChannel_SetDefaultConfig(p_config) \
 {\
 	(p_config)->context = NULL;\
+	(p_config)->context_type = 0;\
 }
 
 /*JP
@@ -2183,6 +2310,7 @@
 #define criAtomExAsrRackSpatialAmbisonics_SetDefaultConfig(p_config) \
 {\
 	(p_config)->context = NULL;\
+	(p_config)->context_type = 0;\
 }
 
 /*JP
@@ -2199,6 +2327,7 @@
 {\
 	(p_config)->fallback_rack_id = CRIATOMEXASR_RACK_ILLEGAL_ID;\
 	(p_config)->context = NULL;\
+	(p_config)->context_type = 0;\
 }
 
 /*==========================================================================
@@ -2513,7 +2642,7 @@ typedef struct CriAtomExAsrConfigTag {
 		- Ver.3.55.00 以降の CRI Atom Craft で、ミキサー Version1 の DSPバス設定を使用している場合<br>
 		- ACF を使用しないで ASR を使用する場合<br>
 		ミキサーVersion2のDSPバス設定がアタッチされる場合、この値を無視してアタッチされます。<br>
-		*/
+	*/
 	CriAtomSoundRendererType sound_renderer_type;
 
 	/*JP
@@ -2683,7 +2812,7 @@ typedef struct CriAtomExAsrBusPanInfoTag {
  * \par 説明:
  * バスに登録することができる PCM データを受け取るコールバック関数です。<br>
  * <br>
- * コールバック関数の登録には ::criAtomExAsr_SetBusFilterCallback 関数を使用します。<br>
+ * コールバック関数の登録には ::criAtomExAsr_SetBusFilterCallbackByName 関数を使用します。<br>
  * コールバック関数を登録すると、サウンドレンダラが音声処理を行う度に、
  * コールバック関数が実行されるようになります。<br>
  * <br>
@@ -2722,7 +2851,7 @@ typedef struct CriAtomExAsrBusPanInfoTag {
  * エラーが発生したり、デッドロックが発生する可能性があります。<br>
  * <br>
  * コールバック関数内で長時間処理をブロックすると、音切れ等の問題が発生する可能性があります。<br>
- * \sa criAtomExAsr_SetBusFilterCallback
+ * \sa criAtomExAsr_SetBusFilterCallbackByName
  */
 typedef void (*CriAtomExAsrBusFilterCbFunc)(void *obj, CriAtomPcmFormat format,
 	CriSint32 num_channels, CriSint32 num_samples, void *data[]);
@@ -2989,6 +3118,13 @@ typedef struct CriAtomExAsrRackSpatialChannelConfigTag {
 		パラメーター構造体が定義されていないプラットフォームでは、常にNULLを指定してください。
 	*/
 	void *context;
+
+	/*JP
+		\brief 内部処理用パラメーター
+		\par 説明:
+		Atomの内部処理用パラメーターです。必ずゼロクリアしてください。
+	*/
+	CriSint32 context_type;
 } CriAtomExAsrRackSpatialChannelConfig;
 
 /*JP
@@ -3014,6 +3150,13 @@ typedef struct CriAtomExAsrRackSpatialAmbisonicsConfigTag {
 		パラメーター構造体が定義されていないプラットフォームでは、常にNULLを指定してください。
 	*/
 	void *context;
+
+	/*JP
+		\brief 内部処理用パラメーター
+		\par 説明:
+		Atomの内部処理用パラメーターです。必ずゼロクリアしてください。
+	*/
+	CriSint32 context_type;
 } CriAtomExAsrRackSpatialAmbisonicsConfig;
 
 /*JP
@@ -3047,6 +3190,13 @@ typedef struct CriAtomExAsrRackSpatialObjectConfigTag {
 		パラメーター構造体が定義されていないプラットフォームでは、常にNULLを指定してください。
 	*/
 	void *context;
+
+	/*JP
+		\brief 内部処理用パラメーター
+		\par 説明:
+		Atomの内部処理用パラメーターです。必ずゼロクリアしてください。
+	*/
+	CriSint32 context_type;
 } CriAtomExAsrRackSpatialObjectConfig;
 
 /*JP
@@ -4497,6 +4647,9 @@ CriSint32 CRIAPI criAtomExAsrRack_GetNumBuses(CriAtomExAsrRackId rack_id);
 * こういった関数と本関数とを同一スレッド上で順番に呼び出すと、
 * 当該APIがPCMデータの出力を永遠に待ち続ける形になり、
 * 処理が復帰しなくなる可能性があります。<br>
+* <br>
+* 本関数に指定した出力チャンネル数がライブラリ初期化時に指定した出力チャンネル数より小さい場合、
+* 未取得チャンネルの信号は破棄されます。
 * \sa criAtomEx_InitializeForUserPcmOutput
 */
 CriSint32 CRIAPI criAtomExAsr_GetPcmDataFloat32(
@@ -4559,44 +4712,6 @@ void CRIAPI criAtomExAsr_SetPcmBufferSize(CriSint32 num_samples);
  * \sa criAtomExAsr_SetPcmBufferSize
  */
 CriSint32 CRIAPI criAtomExAsr_GetPcmBufferSize(void);
-
-/*JP
-* \brief ASRラックのPCMデータの取得
-* \ingroup ATOMEXLIB_ASR
-* \param[in]	rack_id			ASRラックID
-* \param[in]	output_channels		出力バッファーのチャンネル数
-* \param[in]	output_samples		出力バッファーに格納可能なサンプル数
-* \param[out]	output_buffer		出力バッファー
-* \return		CriSint32			取得できたサンプル数
-* \retval		0以上				取得できたサンプル数
-* \retval		負値				エラーが発生
-* \par 説明:
-* ASRラックの出力PCMデータを取得します。<br>
-* <br>
-* 本関数を使用するには、事前に ::criAtomEx_InitializeForUserPcmOutput
-* 関数を使用してライブラリを初期化しておく必要があります。<br>
-* \attention
-* 本関数の呼び出しは、独立したスレッド上で定期的に行う必要があります。<br>
-* 現状、AtomライブラリのAPIには、
-* PCMデータが出力されるまで処理を返さないものがいくつか存在します。<br>
-* （ボイスプールの破棄処理等。）<br>
-* こういった関数と本関数とを同一スレッド上で順番に呼び出すと、
-* 当該APIがPCMデータの出力を永遠に待ち続ける形になり、
-* 処理が復帰しなくなる可能性があります。<br>
-* \sa criAtomEx_InitializeForUserPcmOutput
-*/
-CriSint32 CRIAPI criAtomExAsrRack_GetPcmDataFloat32(CriAtomExAsrRackId rack_id,
-	CriSint32 output_channels, CriSint32 output_samples, CriFloat32 *output_buffer[]);
-
-/*JP
-* \brief ASRラックのPCMデータ残量の取得
-* \ingroup ATOMEXLIB_ASR
-* \return CriSint32 PCMデータ残量（サンプル数単位）
-* \par 説明:
-* ::criAtomExAsrRack_GetPcmDataFloat32 関数で取得可能なサンプル数を返します。<br>
-* \sa criAtomExAsrRack_GetPcmDataFloat32
-*/
-CriSint32 CRIAPI criAtomExAsrRack_GetNumBufferedSamples(CriAtomExAsrRackId rack_id);
 
 /*JP
 * \brief 指定したバスの振幅解析器の解析結果取得
@@ -5472,6 +5587,15 @@ void CRIAPI criAtomEx_FinalizeForUserPcmOutput(void);
  */
 #define criAtomExAsr_GetEffectName(bus_name, index)	\
 	criAtomExAsrRack_GetEffectName((CRIATOMEXASR_RACK_DEFAULT_ID), (bus_name), (index))
+#define criAtomAsr_SetDefaultConfigForPrimaryOutput(p_config)	\
+{\
+	(p_config)->is_passthrough = CRI_FALSE;\
+	(p_config)->is_restricted = CRI_FALSE;\
+}
+typedef struct CriAtomAsrPrimaryOutputConfigTag {
+	CriBool is_passthrough;
+	CriBool is_restricted;
+} CriAtomAsrPrimaryOutputConfig;
 void CRIAPI criAtomExAsr_PauseOutputVoice(CriBool sw);
 CriBool CRIAPI criAtomExAsrRack_GetNumOutputSamples(
 	CriAtomExAsrRackId rack_id, CriSint64 *num_samples, CriSint32 *sampling_rate);
@@ -5489,6 +5613,8 @@ CriAtomExAsrRackId CRIAPI criAtomExAsrRack_CreateForAdditionalResource(
 CriBool CRIAPI criAtomExAsr_IsSoundxREnabled(void);
 const CriChar8* CRIAPI criAtomExAsrRack_GetEffectName(
 	CriAtomExAsrRackId rack_id, const CriChar8* bus_name, CriUint32 index);
+CriBool CRIAPI criAtomExAsrRack_IsSnapshotApplying(CriAtomExAsrRackId rack_id);
+void CRIAPI criAtomAsr_SetPrimaryOutput(CriAtomAsrPrimaryOutputConfig* config);
 
 /*JP
  * \brief チャンネルベース 再生用 ASR ラックIDを取得
@@ -5544,6 +5670,44 @@ CriAtomExAsrRackId CRIAPI criAtomExAsrRack_GetPassThroughRackId(void);
  * 本関数は、ライブラリの初期化前に実行してください。
  */
 CriBool CRIAPI criAtomExAsr_RegisterSoundxRInterface(const void* soundxr_interface);
+
+/*JP
+* \brief ASRラックのPCMデータの取得
+* \ingroup ATOMEXLIB_ASR
+* \param[in]	rack_id			ASRラックID
+* \param[in]	output_channels		出力バッファーのチャンネル数
+* \param[in]	output_samples		出力バッファーに格納可能なサンプル数
+* \param[out]	output_buffer		出力バッファー
+* \return		CriSint32			取得できたサンプル数
+* \retval		0以上				取得できたサンプル数
+* \retval		負値				エラーが発生
+* \par 説明:
+* ASRラックの出力PCMデータを取得します。<br>
+* <br>
+* 本関数を使用するには、事前に ::criAtomEx_InitializeForUserPcmOutput
+* 関数を使用してライブラリを初期化しておく必要があります。<br>
+* \attention
+* 本関数の呼び出しは、独立したスレッド上で定期的に行う必要があります。<br>
+* 現状、AtomライブラリのAPIには、
+* PCMデータが出力されるまで処理を返さないものがいくつか存在します。<br>
+* （ボイスプールの破棄処理等。）<br>
+* こういった関数と本関数とを同一スレッド上で順番に呼び出すと、
+* 当該APIがPCMデータの出力を永遠に待ち続ける形になり、
+* 処理が復帰しなくなる可能性があります。<br>
+* \sa criAtomEx_InitializeForUserPcmOutput
+*/
+CriSint32 CRIAPI criAtomExAsrRack_GetPcmDataFloat32(CriAtomExAsrRackId rack_id,
+	CriSint32 output_channels, CriSint32 output_samples, CriFloat32* output_buffer[]);
+
+/*JP
+* \brief ASRラックのPCMデータ残量の取得
+* \ingroup ATOMEXLIB_ASR
+* \return CriSint32 PCMデータ残量（サンプル数単位）
+* \par 説明:
+* ::criAtomExAsrRack_GetPcmDataFloat32 関数で取得可能なサンプル数を返します。<br>
+* \sa criAtomExAsrRack_GetPcmDataFloat32
+*/
+CriSint32 CRIAPI criAtomExAsrRack_GetNumBufferedSamples(CriAtomExAsrRackId rack_id);
 
 #ifdef __cplusplus
 }

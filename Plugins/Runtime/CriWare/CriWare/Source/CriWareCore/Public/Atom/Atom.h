@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -222,7 +222,6 @@ inline const TCHAR* ToString(EAtomSpeaker InSpeaker)
 	}
 }
 
-#if WITH_EDITOR
 inline const TCHAR* ToAbbreviatedString(EAtomSpeaker InSpeaker)
 {
 	switch (InSpeaker)
@@ -249,7 +248,6 @@ inline const TCHAR* ToAbbreviatedString(EAtomSpeaker InSpeaker)
 		return TEXT("UNSUPPORTED");
 	}
 }
-#endif
 
 // The speaker channel map to use for rack's buses (submixers)
 UENUM(BlueprintType)
@@ -444,8 +442,8 @@ enum class EAtomSoundfieldRendererType : uint8
 	/* Ambisonics based spatialization. Encode to HRTF spatialization when binauralizer is enabled. */
 	Ambisonics UMETA(DisplayName = "Ambisonics"),
 
-	/* Object based spatialization (Experimental: limited to 16 monaural sources). Encode to HRTF spatialization when binauralizer is enabled. */
-	SoundObject UMETA(DisplayName = "Sound Object (Experimental)"),
+	/* Object based spatialization (16, 32, 64 or 128 monaural sources). Encode to HRTF spatialization when binauralizer is enabled. */
+	SoundObject UMETA(DisplayName = "Sound Object"),
 
 	/* Spatialization is processed outside. */
 	Passthrough UMETA(DisplayName = "Passthrough"),
@@ -460,6 +458,7 @@ inline const TCHAR* ToString(EAtomSoundfieldRendererType SoundRendererType)
 	case EAtomSoundfieldRendererType::Spatializer:	return TEXT("Spatializer");
 	case EAtomSoundfieldRendererType::Ambisonics:	return TEXT("Ambisonics");
 	case EAtomSoundfieldRendererType::SoundObject:	return TEXT("SoundObject");
+	case EAtomSoundfieldRendererType::Passthrough:	return TEXT("Passthrough");
 	}
 	ensure(false);
 	return TEXT("Unknown");
@@ -774,6 +773,12 @@ private:
 	/** Volume attenuation due to distance. */
 	float DistanceAttenuation;
 
+	/** Distance attenuation scale factor for Atom. */
+	float DistanceAttenuationScale;
+
+	/** Volume attenuation due to distance from Atom. */
+	float AtomDistanceAttenuation;
+
 	/** Volume attenuation due to occlusion. */
 	float OcclusionAttenuation;
 
@@ -965,6 +970,9 @@ public:
 	/** Multi-Position locations and directions. */
 	TArray<FTransform> MultiPositions;
 
+	/** Multi-Position density scaling. */
+	float MultiPositionDensityHeadroomScale;
+
 	/** At what distance we start transforming into non-spatialized soundsource */
 	float NonSpatializedRadiusStart;
 
@@ -1032,10 +1040,11 @@ public:
 
 	/** Setters for various values on wave instances. */
 	void SetVolume(const float InVolume) { Volume = InVolume; }
-	void SetDistanceAttenuation(const float InDistanceAttenuation) { DistanceAttenuation = InDistanceAttenuation; }
+	void SetDistanceAttenuation(const float InDistanceAttenuation, float Scale = 1.0f) { DistanceAttenuation = InDistanceAttenuation; DistanceAttenuationScale = Scale; }
 	void SetOcclusionAttenuation(const float InOcclusionAttenuation) { OcclusionAttenuation = InOcclusionAttenuation; }
 	void SetPitch(const float InPitch) { Pitch = InPitch; }
 	void SetVolumeMultiplier(const float InVolumeMultiplier) { VolumeMultiplier = InVolumeMultiplier; }
+	void SetAtomDistanceAttenuation(const float InDistanceAttenuation) { AtomDistanceAttenuation = InDistanceAttenuation; }
 
 	void SetStopping(bool bInIsStopping) { bIsStopping = bInIsStopping; }
 	bool IsStopping() const { return bIsStopping; }
@@ -1058,8 +1067,14 @@ public:
 	/** Returns the distance attenuation of the source voice. */
 	CRIWARECORE_API float GetDistanceAttenuation() const;
 
+	/** Returns the distance attenuation scale of the source voice. */
+	CRIWARECORE_API float GetDistanceAttenuationScale() const;
+
 	/** Returns the occlusion attenuation of the source voice. */
 	CRIWARECORE_API float GetOcclusionAttenuation() const;
+
+	/** Returns the attenuation applied by Atom. */
+	CRIWARECORE_API float GetAtomDistanceAttenuation() const;
 
 	/** Returns the dynamic volume of the sound. */
 	CRIWARECORE_API float GetDynamicVolume() const;
@@ -1185,8 +1200,6 @@ struct FAtomSpatializationParams
 	double AtomClock = 0.0;
 };
 
-
-struct FWaveInstance;
 /**
 * This represent a Voice
 * 

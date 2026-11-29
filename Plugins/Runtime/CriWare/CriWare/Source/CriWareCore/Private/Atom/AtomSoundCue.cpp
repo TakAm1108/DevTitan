@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -150,21 +150,34 @@ void UAtomSoundCue::CacheAggregateValues()
 		auto& Attenuation = AttenuationSettings->Attenuation;
 
 		Attenuation.bAttenuate = CueInfo.SpatializationType == EAtomCueSpatializationType::Auto;
-		Attenuation.DistanceAlgorithm = EAtomAttenuationDistanceModel::Logarithmic;
-		bool bIsClosed = (CueInfo.AttenuationDistance.ConeInsideAngle >= 359.9f) && (CueInfo.AttenuationDistance.ConeOutsideAngle >= 359.9f);
-		Attenuation.AttenuationShape = bIsClosed ? EAtomAttenuationShape::Sphere : EAtomAttenuationShape::Cone;
-		Attenuation.AttenuationShapeExtents.X = FMath::Max(0.0f, CueInfo.AttenuationDistance.MinDistance);
+		Attenuation.DistanceAlgorithm = EAtomAttenuationDistanceModel::Logarithmic; // Only model supported in Atom Craft.
+		Attenuation.ConeOutsideLevel = 0.0f; // Not stored in Cue info.
 		Attenuation.FalloffDistance = FMath::Max(0.0f, CueInfo.AttenuationDistance.MaxDistance - CueInfo.AttenuationDistance.MinDistance);
-		Attenuation.AttenuationShapeExtents.Y = FMath::Clamp(CueInfo.AttenuationDistance.ConeInsideAngle, 0.0, 360.0f);
-		Attenuation.AttenuationShapeExtents.Z = FMath::Clamp(CueInfo.AttenuationDistance.ConeOutsideAngle - CueInfo.AttenuationDistance.ConeInsideAngle, 0.0, 360.0f);
-		Attenuation.ConeOutsideLevel = 0.0f;
-
+		const bool bIsNotExtented = CueInfo.AttenuationDistance.Extents.IsNearlyZero(0.001);
+		if (bIsNotExtented)
+		{
+			const bool bIsClosed = (CueInfo.AttenuationDistance.ConeInsideAngle >= 359.9f) && (CueInfo.AttenuationDistance.ConeOutsideAngle >= 359.9f);
+			Attenuation.AttenuationShape = bIsClosed ? EAtomAttenuationShape::AtomSphere : EAtomAttenuationShape::AtomCone;
+			Attenuation.AttenuationShapeExtents.X = FMath::Max(0.0f, CueInfo.AttenuationDistance.MinDistance);
+			Attenuation.AttenuationShapeExtents.Y = FMath::Clamp(CueInfo.AttenuationDistance.ConeInsideAngle, 0.0, 360.0f);
+			Attenuation.AttenuationShapeExtents.Z = FMath::Clamp(CueInfo.AttenuationDistance.ConeOutsideAngle - CueInfo.AttenuationDistance.ConeInsideAngle, 0.0, 360.0f);
+		}
+		else
+		{
+			Attenuation.AttenuationShape = EAtomAttenuationShape::AtomCuboid;
+			Attenuation.AttenuationShapeExtents = CueInfo.AttenuationDistance.Extents;
+			// cuboid parameters are stored in cone optional parameters
+			Attenuation.ConeOffset = FMath::Max(0.0f, CueInfo.AttenuationDistance.MinDistance);
+			Attenuation.ConeSphereRadius = FMath::Clamp(CueInfo.AttenuationDistance.ConeInsideAngle, 0.0, 360.0f);
+			Attenuation.ConeSphereFalloffDistance = FMath::Clamp(CueInfo.AttenuationDistance.ConeOutsideAngle - CueInfo.AttenuationDistance.ConeInsideAngle, 0.0, 360.0f);
+		}
+		
 		Attenuation.bSpatialize = CueInfo.SpatializationType == EAtomCueSpatializationType::Auto;
 		Attenuation.SpatializationAlgorithm = EAtomSpatializationAlgorithm::Default;
 		Attenuation.NonSpatializedRadiusStart = FMath::Max(0.0f, CueInfo.AttenuationDistance.SourceRadius + CueInfo.AttenuationDistance.InteriorDistance);
 		Attenuation.NonSpatializedRadiusEnd = FMath::Max(0.0f, CueInfo.AttenuationDistance.SourceRadius);
 		Attenuation.NonSpatializedRadiusMode = EAtomNonSpatializedRadiusSpeakerMapMode::Direct2D;
-		Attenuation.StereoSpread = 200.0f;
+		Attenuation.StereoSpread = 200.0f; // Default value when spatializing stereo sounds.
 	}
 
 	Duration = CueInfo.Duration.GetTotalSeconds();
@@ -200,7 +213,7 @@ float UAtomSoundCue::GetMaxDistance() const
 
 float UAtomSoundCue::GetDuration() const
 {
-	return (CueInfo.bLooping ? INDEFINITELY_LOOPING_DURATION : Duration);
+	return (CueInfo.bLooping ? ATOM_INDEFINITELY_LOOPING_DURATION : Duration);
 }
 
 float UAtomSoundCue::GetVolumeMultiplier()
@@ -289,6 +302,7 @@ FAtomAttenuationDistanceParam::FAtomAttenuationDistanceParam()
 	, MaxDistance(5000.0f)
 	, ConeInsideAngle(0.0f)
 	, ConeOutsideAngle(0.0f)
+	, Extents(FVector::ZeroVector)
 	, SourceRadius(0.0f)
 	, InteriorDistance(0.0f)
 	, DopplerFactor(0.0f)

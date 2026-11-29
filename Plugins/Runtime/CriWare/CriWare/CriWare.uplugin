@@ -1,15 +1,14 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "2.5.1-0+UE5_LE",
+	"VersionName": "2.6.1.1-0+UE5_LE",
 	"FriendlyName": "CriWare ADX",
 	"Description": "CriWare ADX audio engine",
 	"Category": "CriWare",
 	"CreatedBy": "CRI Middleware Co., Ltd.",
-	"CreatedByURL": "http://www.cri-mw.co.jp/",
-	"DocsURL": "",
-	"MarketplaceURL": "",
-	"SupportURL": "",
+	"CreatedByURL": "https://game.criware.jp",
+	"DocsURL": "https://game.criware.jp/learn/manual/",
+	"SupportURL": "https://www.criware.jp/",
 	"EnabledByDefault": true,
 	"CanContainContent": true,
 	"IsBetaVersion": false,
@@ -88,6 +87,10 @@
 	"Plugins": [
 		{
 			"Name": "AssetManagerEditor",
+			"Enabled": true
+		},
+		{
+			"Name": "WaveTable",
 			"Enabled": true
 		}
 	]

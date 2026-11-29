@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -329,6 +329,8 @@ typedef const CriChar8* (CRIAPI *criAtomExAsrRack_GetAppliedDspBusSnapshotName_T
 typedef const CriChar8* (CRIAPI *criAtomExAsrRack_GetAttachedDspBusSettingName_TYPE)(CriAtomExAsrRackId rack_id);
 typedef void (CRIAPI *criAtomExAsrRack_SetBusVolumeByName_TYPE)(CriAtomExAsrRackId rack_id,  const CriChar8* bus_name, CriFloat32 volume);
 typedef void (CRIAPI *criAtomExAsrRack_GetBusVolumeByName_TYPE)(CriAtomExAsrRackId rack_id,  const CriChar8* bus_name, CriFloat32* volume);
+typedef void (CRIAPI *criAtomExAsrRack_SetBusMuteByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name, CriBool mute);
+typedef CriBool (CRIAPI *criAtomExAsrRack_IsBusMutedByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name);
 typedef void (CRIAPI *criAtomExAsrRack_SetBusPanInfoByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name, const CriAtomExAsrBusPanInfo* pan_info);
 typedef void (CRIAPI *criAtomExAsrRack_GetBusPanInfoByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name, CriAtomExAsrBusPanInfo* pan_info);
 typedef void (CRIAPI *criAtomExAsrRack_SetBusMatrixByName_TYPE)( CriAtomExAsrRackId rack_id, const CriChar8* bus_name, CriSint32 input_channels,  CriSint32 output_channels, const CriFloat32 matrix[]);
@@ -341,6 +343,10 @@ typedef CriBool (CRIAPI *criAtomExAsrRack_GetEffectBypass_TYPE)(CriAtomExAsrRack
 typedef void (CRIAPI *criAtomExAsrRack_AttachBusAnalyzerByName_TYPE)(CriAtomExAsrRackId rack_id,  const CriChar8* bus_name, const CriAtomExAsrBusAnalyzerConfig* config);
 typedef void (CRIAPI *criAtomExAsrRack_DetachBusAnalyzerByName_TYPE)( CriAtomExAsrRackId rack_id, const CriChar8* bus_name);
 typedef void (CRIAPI *criAtomExAsrRack_GetBusAnalyzerInfoByName_TYPE)(CriAtomExAsrRackId rack_id,  const CriChar8* bus_name, CriAtomExAsrBusAnalyzerInfo *info);
+typedef CriSint32 (CRIAPI *criAtomExAsrRack_GetNumBusChannelsByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name);
+typedef void (CRIAPI *criAtomExAsrRack_GetBusPeakLevelByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name, CriFloat32* level, CriSint32 max_channels);
+typedef void (CRIAPI *criAtomExAsrRack_GetBusRmsLevelByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name, CriFloat32* level, CriSint32 max_channels);
+typedef void (CRIAPI *criAtomExAsrRack_GetBusPeakHoldLevelByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name, CriFloat32* level, CriSint32 max_channels);
 typedef void (CRIAPI *criAtomExAsrRack_SetBusFilterCallbackByName_TYPE)(CriAtomExAsrRackId rack_id,  const CriChar8* bus_name, CriAtomExAsrBusFilterCbFunc pre_func,  CriAtomExAsrBusFilterCbFunc post_func, void *obj);
 typedef void (CRIAPI *criAtomExAsrRack_SetAlternateRackId_TYPE)( CriAtomExAsrRackId rack_id, CriAtomExAsrRackId alt_rack_id);
 typedef CriSint32 (CRIAPI *criAtomExAsrRack_GetNumBuses_TYPE)(CriAtomExAsrRackId rack_id);
@@ -408,6 +414,10 @@ typedef void (CRIAPI *criAtomExAsrRack_SetBusFilterCallback_TYPE)(CriAtomExAsrRa
 typedef void (CRIAPI *criAtomExAsrRack_GetNumRenderedSamples_TYPE)(CriAtomExAsrRackId rack_id, CriSint64* num_samples, CriSint32* sampling_rate);
 typedef void (CRIAPI* criAtomExAsrRack_ResetPerformanceMonitor_TYPE)(CriAtomExAsrRackId rack_id);
 typedef void (CRIAPI* criAtomExAsrRack_GetPerformanceInfo_TYPE)(CriAtomExAsrRackId rack_id, CriAtomExAsrRackPerformanceInfo* info);
+typedef CriBool (CRIAPI* criAtomExAsrRack_SetAisacControlById_TYPE)(CriAtomExAsrRackId rack_id, CriAtomExAisacControlId control_id, CriFloat32 control_value);
+typedef CriBool (CRIAPI* criAtomExAsrRack_SetAisacControlByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* control_name, CriFloat32 control_value);
+typedef CriBool (CRIAPI* criAtomExAsrRack_GetAisacControlById_TYPE)(CriAtomExAsrRackId rack_id, CriAtomExAisacControlId control_id, CriFloat32* control_value);
+typedef CriBool (CRIAPI* criAtomExAsrRack_GetAisacControlByName_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* control_name, CriFloat32* control_value);
 typedef CriSint32 (CRIAPI *criAtomExOutputPort_CalculateWorkSize_TYPE)(const CriAtomExOutputPortConfig* config);
 typedef CriAtomExOutputPortHn (CRIAPI *criAtomExOutputPort_Create_TYPE)(const CriAtomExOutputPortConfig* config, void* work, CriSint32 work_size);
 typedef void (CRIAPI *criAtomExOutputPort_Destroy_TYPE)(CriAtomExOutputPortHn output_port);
@@ -598,6 +608,7 @@ typedef void (CRIAPI *criAtomExVoicePool_FreeAll_TYPE)(void);
 typedef void (CRIAPI *criAtomExVoicePool_GetNumUsedVoices_TYPE)( CriAtomExVoicePoolHn pool, CriSint32 *cur_num, CriSint32 *limit);
 typedef CriAtomPlayerHn (CRIAPI *criAtomExVoicePool_GetPlayerHandle_TYPE)( CriAtomExVoicePoolHn pool, CriSint32 index);
 typedef CriSint32 (CRIAPI *criAtomExVoicePool_CalculateWorkSizeForInstrumentVoicePool_TYPE)( const CriAtomExInstrumentVoicePoolConfig *config);
+typedef CriBool (CRIAPI *criAtomExVoicePool_GetIdentifier_TYPE)(CriAtomExVoicePoolHn pool, CriUint64* identifier);
 typedef struct CriAtomExInputPortConfigTag {
 	CriAtomExInputPortType type;
 	CriSint32 num_channels;
@@ -794,6 +805,7 @@ typedef CriAtomExBlockIndex (CRIAPI *criAtomExPlayback_GetCurrentBlockIndex_TYPE
 typedef CriBool (CRIAPI *criAtomExPlayback_GetPlaybackTrackInfo_TYPE)(CriAtomExPlaybackId id, CriAtomExPlaybackTrackInfo* info);
 typedef CriBool (CRIAPI *criAtomExPlayback_GetBeatSyncInfo_TYPE)(CriAtomExPlaybackId id, CriAtomExBeatSyncInfo* info);
 typedef CriBool (CRIAPI *criAtomExPlayback_SetBeatSyncOffset_TYPE)(CriAtomExPlaybackId id, CriSint16 time_ms);
+typedef CriBool (CRIAPI *criAtomExPlayback_Get3dPosNormalizedDistance_TYPE)(CriAtomExPlaybackId id, CriFloat32* normalized_distance);
 typedef CriSint32 (CRIAPI *criAtomExPlayer_CalculateWorkSizeForFader_TYPE)( const CriAtomExFaderConfig *config);
 typedef void (CRIAPI *criAtomExPlayer_AttachFader_TYPE)(CriAtomExPlayerHn player, const CriAtomExFaderConfig *config, void *work, CriSint32 work_size);
 typedef void (CRIAPI *criAtomExPlayer_DetachFader_TYPE)(CriAtomExPlayerHn player);
@@ -841,6 +853,7 @@ typedef void (CRIAPI *criAtomEx3dSourceList_Destroy_TYPE)(CriAtomEx3dSourceListH
 typedef void (CRIAPI *criAtomEx3dSourceList_Add_TYPE)( CriAtomEx3dSourceListHn ex_3d_source_list, CriAtomEx3dSourceHn ex_3d_source);
 typedef void (CRIAPI *criAtomEx3dSourceList_Remove_TYPE)( CriAtomEx3dSourceListHn ex_3d_source_list, CriAtomEx3dSourceHn ex_3d_source);
 typedef void (CRIAPI *criAtomEx3dSourceList_RemoveAll_TYPE)(CriAtomEx3dSourceListHn ex_3d_source_list);
+typedef void (CRIAPI *criAtomEx3dSourceList_SetVolumeAdjustmentType_TYPE)(CriAtomEx3dSourceListHn ex_3d_source_list, CriAtomEx3dSourceListVolumeAdjustmentType volume_adjustment_type);
 typedef CriSint32 (CRIAPI *criAtomEx3dListener_CalculateWorkSize_TYPE)(const CriAtomEx3dListenerConfig *config);
 typedef CriAtomEx3dListenerHn (CRIAPI *criAtomEx3dListener_Create_TYPE)( const CriAtomEx3dListenerConfig *config, void *work, CriSint32 work_size);
 typedef void (CRIAPI *criAtomEx3dListener_Destroy_TYPE)(CriAtomEx3dListenerHn ex_3d_listener);
@@ -923,6 +936,7 @@ typedef CriAtomExAcbHn (CRIAPI *criAtomExAcb_GetCurrentAcb_TYPE)(void);
 typedef CriBool (CRIAPI *criAtomExAcb_IsParameterPalletAssignedByName_TYPE)(CriAtomExAcbHn acb_hn, const CriChar8 *cue_name);
 typedef void (CRIAPI *criAtomEx3dSource_SetAttenuationDistanceSetting_TYPE)(CriAtomEx3dSourceHn ex_3d_source, CriBool sw);
 typedef CriBool (CRIAPI *criAtomEx3dSource_GetAttenuationDistanceSetting_TYPE)(const CriAtomEx3dSourceHn ex_3d_source);
+typedef CriBool (CRIAPI *criAtomEx3dSource_GetMaxAttenuationDistance_TYPE)(CriAtomEx3dSourceHn ex_3d_source, CriFloat32* distance);
 typedef void (CRIAPI *criAtomExHcaMx_SetBusSendLevel_TYPE)( CriSint32 mixer_id, CriSint32 bus_index, CriFloat32 level);
 typedef void (CRIAPI *criAtomExPlayer_SetBusSendLevel_TYPE)( CriAtomExPlayerHn player, CriSint32 bus_index, CriFloat32 level);
 typedef void (CRIAPI *criAtomExPlayer_SetBusSendLevelOffset_TYPE)( CriAtomExPlayerHn player, CriSint32 bus_index, CriFloat32 level_offset);
@@ -933,6 +947,7 @@ typedef void (CRIAPI *criAtomEx_GetNumUsedSequenceTrackItems_TYPE)(CriSint32 *cu
 typedef void (CRIAPI *criAtomEx3dListener_SetDistanceFactor_TYPE)(CriAtomEx3dListenerHn ex_3d_listener, CriFloat32 distance_factor);
 typedef void (CRIAPI *criAtomEx_GetNumUsedAisacAutoModulations_TYPE)(CriSint32 *cur_num, CriSint32 *limit);
 typedef void (CRIAPI *criAtomEx3dSource_SetConeOrientation_TYPE)(CriAtomEx3dSourceHn ex_3d_source, const CriAtomExVector *cone_orient);
+typedef void (CRIAPI* criAtomEx3dSource_SetCuboidExtent_TYPE)(CriAtomEx3dSourceHn ex_3d_source, CriAtomEx3dSourceCuboidExtent* extents);
 typedef CriSint32 (CRIAPI *criAtomEx_CalculateWorkSizeForRegisterAcfConfig_TYPE)( const CriAtomExAcfConfig *config);
 typedef void (CRIAPI *criAtomEx_RegisterAcfConfig_TYPE)( const CriAtomExAcfConfig *config, void *work, CriSint32 work_size);
 typedef void (CRIAPI *criAtomExPlayer_SetSequencePrepareTime_TYPE)( CriAtomExPlayerHn player, CriUint32 seq_prep_time_ms);
@@ -950,6 +965,8 @@ typedef CriBool (CRIAPI* criAtom_GetDeviceId_WASAPI_TYPE)(CriAtomSoundRendererTy
 #endif
 #if defined XPT_TGT_PC
 typedef void (CRIAPI* criAtom_SetHapticDeviceId_WASAPI_TYPE)(LPCWSTR device_id, CriAtomHapticDeviceType_WASAPI device_type);
+typedef void (CRIAPI* criAtomExAsrRack_SetDeviceId_WASAPI_TYPE)(CriAtomExAsrRackId rack_id, const CriChar8* bus_name, LPWSTR device_id);
+typedef void (CRIAPI* criAtomExAsrRack_SetHapticDeviceId_WASAPI_TYPE)(CriSint32 rack_id, const CriChar8* bus_name, LPCWSTR device_id, CriAtomHapticDeviceType_WASAPI device_type);
 #endif
 #ifdef XPT_TGT_MACOSX
 typedef CriSint32(CRIAPI* criAtomEx_CalculateWorkSize_MACOSX_TYPE)(const CriAtomExConfig_MACOSX* config);
@@ -978,6 +995,7 @@ typedef CriBool(CRIAPI* criAtomLatencyEstimator_IsInitialized_ANDROID_TYPE)();
 
 #if CRIWARE_USE_ATOM_MONITOR
 typedef CriSint32 (CRIAPI *criAtomExMonitor_CalculateWorkSize_TYPE)(const CriAtomExMonitorConfig* config);
+typedef void (CRIAPI *criAtomExMonitor_SetExtraWorkAllocationMode_TYPE)(CriAtomExMonitorExtraWorkAllocationMode mode);
 typedef void (CRIAPI *criAtomExMonitor_Initialize_TYPE)( const CriAtomExMonitorConfig *config, void *work, CriSint32 work_size);
 typedef void (CRIAPI *criAtomExMonitor_Finalize_TYPE)(void);
 typedef const CriChar8* (CRIAPI *criAtomExMonitor_GetServerIpString_TYPE)(void);
@@ -989,6 +1007,8 @@ typedef void (CRIAPI *criAtomExMonitor_SetLogCallbackWithLogMode_TYPE)(CriAtomEx
 typedef void (CRIAPI *criAtomExMonitor_SetLogMode_TYPE)(CriUint32 mode);
 typedef void (CRIAPI *criAtomExMonitor_OutputUserLog_TYPE)(const CriChar8* message);
 typedef void (CRIAPI *criAtomExMonitor_SetDataUpdateNotificationCallback_TYPE)( CriAtomExMonitorDataUpdateNotificationCbFunc func, void *obj);
+typedef CriSint32 (CRIAPI *criAtomEx_GetExtraWorkSizeForRegisterAcfData_TYPE)(void);
+typedef CriSint32 (CRIAPI *criAtomExAcf_GetExtraWorkSizeForLoadAcbData_TYPE)(void);
 #endif // CRIWARE_USE_ATOM_MONITOR
 
 // Function Wrapper
@@ -1260,6 +1280,8 @@ public:
 	static criAtomExAsrRack_GetAttachedDspBusSettingName_TYPE criAtomExAsrRack_GetAttachedDspBusSettingName; 
 	static criAtomExAsrRack_SetBusVolumeByName_TYPE criAtomExAsrRack_SetBusVolumeByName;
 	static criAtomExAsrRack_GetBusVolumeByName_TYPE criAtomExAsrRack_GetBusVolumeByName;
+	static criAtomExAsrRack_SetBusMuteByName_TYPE criAtomExAsrRack_SetBusMuteByName;
+	static criAtomExAsrRack_IsBusMutedByName_TYPE criAtomExAsrRack_IsBusMutedByName;
 	static criAtomExAsrRack_SetBusPanInfoByName_TYPE criAtomExAsrRack_SetBusPanInfoByName;
 	static criAtomExAsrRack_GetBusPanInfoByName_TYPE criAtomExAsrRack_GetBusPanInfoByName;
 	static criAtomExAsrRack_SetBusMatrixByName_TYPE criAtomExAsrRack_SetBusMatrixByName;
@@ -1272,6 +1294,10 @@ public:
 	static criAtomExAsrRack_AttachBusAnalyzerByName_TYPE criAtomExAsrRack_AttachBusAnalyzerByName;
 	static criAtomExAsrRack_DetachBusAnalyzerByName_TYPE criAtomExAsrRack_DetachBusAnalyzerByName;
 	static criAtomExAsrRack_GetBusAnalyzerInfoByName_TYPE criAtomExAsrRack_GetBusAnalyzerInfoByName;
+	static criAtomExAsrRack_GetNumBusChannelsByName_TYPE criAtomExAsrRack_GetNumBusChannelsByName;
+	static criAtomExAsrRack_GetBusPeakLevelByName_TYPE criAtomExAsrRack_GetBusPeakLevelByName;
+	static criAtomExAsrRack_GetBusRmsLevelByName_TYPE criAtomExAsrRack_GetBusRmsLevelByName;
+	static criAtomExAsrRack_GetBusPeakHoldLevelByName_TYPE criAtomExAsrRack_GetBusPeakHoldLevelByName;
 	static criAtomExAsrRack_SetBusFilterCallbackByName_TYPE criAtomExAsrRack_SetBusFilterCallbackByName;
 	static criAtomExAsrRack_SetAlternateRackId_TYPE criAtomExAsrRack_SetAlternateRackId;
 	static criAtomExAsrRack_GetNumBuses_TYPE criAtomExAsrRack_GetNumBuses;
@@ -1337,6 +1363,10 @@ public:
 	static criAtomExAsrRack_GetNumRenderedSamples_TYPE criAtomExAsrRack_GetNumRenderedSamples;
 	static criAtomExAsrRack_ResetPerformanceMonitor_TYPE criAtomExAsrRack_ResetPerformanceMonitor;
 	static criAtomExAsrRack_GetPerformanceInfo_TYPE criAtomExAsrRack_GetPerformanceInfo;
+	static criAtomExAsrRack_SetAisacControlById_TYPE criAtomExAsrRack_SetAisacControlById;
+	static criAtomExAsrRack_SetAisacControlByName_TYPE criAtomExAsrRack_SetAisacControlByName;
+	static criAtomExAsrRack_GetAisacControlById_TYPE criAtomExAsrRack_GetAisacControlById;
+	static criAtomExAsrRack_GetAisacControlByName_TYPE criAtomExAsrRack_GetAisacControlByName;
 	static criAtomExOutputPort_CalculateWorkSize_TYPE criAtomExOutputPort_CalculateWorkSize;
 	static criAtomExOutputPort_Create_TYPE criAtomExOutputPort_Create;
 	static criAtomExOutputPort_Destroy_TYPE criAtomExOutputPort_Destroy;
@@ -1527,6 +1557,7 @@ public:
 	static criAtomExVoicePool_GetNumUsedVoices_TYPE criAtomExVoicePool_GetNumUsedVoices;
 	static criAtomExVoicePool_GetPlayerHandle_TYPE criAtomExVoicePool_GetPlayerHandle;
 	static criAtomExVoicePool_CalculateWorkSizeForInstrumentVoicePool_TYPE criAtomExVoicePool_CalculateWorkSizeForInstrumentVoicePool;
+	static criAtomExVoicePool_GetIdentifier_TYPE criAtomExVoicePool_GetIdentifier;
 	static criAtomExInputPort_Create_TYPE criAtomExInputPort_Create;
 	static criAtomExInputPort_Destroy_TYPE criAtomExInputPort_Destroy;
 	static criAtomExCategory_SetVolumeById_TYPE criAtomExCategory_SetVolumeById;
@@ -1715,6 +1746,7 @@ public:
 	static criAtomExPlayback_GetPlaybackTrackInfo_TYPE criAtomExPlayback_GetPlaybackTrackInfo;
 	static criAtomExPlayback_GetBeatSyncInfo_TYPE criAtomExPlayback_GetBeatSyncInfo;
 	static criAtomExPlayback_SetBeatSyncOffset_TYPE criAtomExPlayback_SetBeatSyncOffset;
+	static criAtomExPlayback_Get3dPosNormalizedDistance_TYPE criAtomExPlayback_Get3dPosNormalizedDistance;
 	static criAtomExPlayer_CalculateWorkSizeForFader_TYPE criAtomExPlayer_CalculateWorkSizeForFader;
 	static criAtomExPlayer_AttachFader_TYPE criAtomExPlayer_AttachFader;
 	static criAtomExPlayer_DetachFader_TYPE criAtomExPlayer_DetachFader;
@@ -1762,6 +1794,7 @@ public:
 	static criAtomEx3dSourceList_Add_TYPE criAtomEx3dSourceList_Add;
 	static criAtomEx3dSourceList_Remove_TYPE criAtomEx3dSourceList_Remove;
 	static criAtomEx3dSourceList_RemoveAll_TYPE criAtomEx3dSourceList_RemoveAll;
+	static criAtomEx3dSourceList_SetVolumeAdjustmentType_TYPE criAtomEx3dSourceList_SetVolumeAdjustmentType;
 	static criAtomEx3dListener_CalculateWorkSize_TYPE criAtomEx3dListener_CalculateWorkSize;
 	static criAtomEx3dListener_Create_TYPE criAtomEx3dListener_Create;
 	static criAtomEx3dListener_Destroy_TYPE criAtomEx3dListener_Destroy;
@@ -1844,6 +1877,7 @@ public:
 	static criAtomExAcb_IsParameterPalletAssignedByName_TYPE criAtomExAcb_IsParameterPalletAssignedByName;
 	static criAtomEx3dSource_SetAttenuationDistanceSetting_TYPE criAtomEx3dSource_SetAttenuationDistanceSetting;
 	static criAtomEx3dSource_GetAttenuationDistanceSetting_TYPE criAtomEx3dSource_GetAttenuationDistanceSetting;
+	static criAtomEx3dSource_GetMaxAttenuationDistance_TYPE criAtomEx3dSource_GetMaxAttenuationDistance;
 	static criAtomExHcaMx_SetBusSendLevel_TYPE criAtomExHcaMx_SetBusSendLevel;
 	static criAtomExPlayer_SetBusSendLevel_TYPE criAtomExPlayer_SetBusSendLevel;
 	static criAtomExPlayer_SetBusSendLevelOffset_TYPE criAtomExPlayer_SetBusSendLevelOffset;
@@ -1854,6 +1888,7 @@ public:
 	static criAtomEx3dListener_SetDistanceFactor_TYPE criAtomEx3dListener_SetDistanceFactor;
 	static criAtomEx_GetNumUsedAisacAutoModulations_TYPE criAtomEx_GetNumUsedAisacAutoModulations;
 	static criAtomEx3dSource_SetConeOrientation_TYPE criAtomEx3dSource_SetConeOrientation;
+	static criAtomEx3dSource_SetCuboidExtent_TYPE criAtomEx3dSource_SetCuboidExtent;
 	static criAtomEx_CalculateWorkSizeForRegisterAcfConfig_TYPE criAtomEx_CalculateWorkSizeForRegisterAcfConfig;
 	static criAtomEx_RegisterAcfConfig_TYPE criAtomEx_RegisterAcfConfig;
 	static criAtomExPlayer_SetSequencePrepareTime_TYPE criAtomExPlayer_SetSequencePrepareTime;
@@ -1871,6 +1906,8 @@ public:
 #endif
 #if defined XPT_TGT_PC
 	static criAtom_SetHapticDeviceId_WASAPI_TYPE criAtom_SetHapticDeviceId_WASAPI;
+	static criAtomExAsrRack_SetDeviceId_WASAPI_TYPE criAtomExAsrRack_SetDeviceId_WASAPI;
+	static criAtomExAsrRack_SetHapticDeviceId_WASAPI_TYPE criAtomExAsrRack_SetHapticDeviceId_WASAPI;
 #endif
 #ifdef XPT_TGT_MACOSX
 	static criAtomEx_CalculateWorkSize_MACOSX_TYPE criAtomEx_CalculateWorkSize_MACOSX;
@@ -1899,6 +1936,7 @@ public:
 
 #if CRIWARE_USE_ATOM_MONITOR
 	static criAtomExMonitor_CalculateWorkSize_TYPE criAtomExMonitor_CalculateWorkSize;
+	static criAtomExMonitor_SetExtraWorkAllocationMode_TYPE criAtomExMonitor_SetExtraWorkAllocationMode;
 	static criAtomExMonitor_Initialize_TYPE criAtomExMonitor_Initialize;
 	static criAtomExMonitor_Finalize_TYPE criAtomExMonitor_Finalize;
 	static criAtomExMonitor_GetServerIpString_TYPE criAtomExMonitor_GetServerIpString;
@@ -1909,6 +1947,8 @@ public:
 	static criAtomExMonitor_SetLogMode_TYPE criAtomExMonitor_SetLogMode;
 	static criAtomExMonitor_OutputUserLog_TYPE criAtomExMonitor_OutputUserLog;
 	static criAtomExMonitor_SetDataUpdateNotificationCallback_TYPE criAtomExMonitor_SetDataUpdateNotificationCallback;
+	static criAtomEx_GetExtraWorkSizeForRegisterAcfData_TYPE criAtomEx_GetExtraWorkSizeForRegisterAcfData;
+	static criAtomExAcf_GetExtraWorkSizeForLoadAcbData_TYPE criAtomExAcf_GetExtraWorkSizeForLoadAcbData;
 #endif // CRIWARE_USE_ATOM_MONITOR
 };
 

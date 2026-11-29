@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -13,9 +13,25 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
+#include "EngineDefines.h"		// For UE_ENABLE_DEBUG_DRAWING
 
 #include "CriWareDefines.h"		// For ENABLE_ATOM_DEBUG
 #include "Atom.h"
+
+#if UE_ENABLE_DEBUG_DRAWING
+
+CRIWARECORE_API void DrawDebugRoundedBox(const UWorld* InWorld, FVector const& Center, FVector const& Extent, const FQuat& Rotation, float Radius, int32 Segments, FColor const& Color, bool bPersistentLines = false, float LifeTime = -1.f, uint8 DepthPriority = 0, float Thickness = 0.f);
+CRIWARECORE_API void DrawDebugConeArc(const UWorld* InWorld, TArray<FVector>& Verts, FVector const& Origin, FQuat const& Rotation, float Length, float ConeAngle, float ArcAngle, int32 NumSides, FColor const& DrawColor, bool bPersistentLines = false, float LifeTime = -1.f, uint8 DepthPriority = 0, float Thickness = 0.f);
+CRIWARECORE_API void DrawDebugBoxRoundedCone(const UWorld* InWorld, FVector const& Origin, FQuat const& Rotation, float Width, float Height, float Length, float ConeAngle, int32 NumSides, FColor const& DrawColor, bool bPersistentLines = false, float LifeTime = -1.f, uint8 DepthPriority = 0, float Thickness = 0.f);
+
+#else
+
+inline void DrawDebugRoundedBox(const UWorld* InWorld, FVector const& Center, FVector const& Extent, const FQuat& Rotation, float Radius, int32 Segments, FColor const& Color, bool bPersistentLines = false, float LifeTime = -1.f, uint8 DepthPriority = 0, float Thickness = 0.f) {}
+inline void DrawDebugConeArc(const UWorld* InWorld, TArray<FVector>& Verts, FVector const& Origin, FQuat const& Rotation, float Length, float ConeAngle, float ArcAngle, int32 NumSides, FColor const& DrawColor, bool bPersistentLines = false, float LifeTime = -1.f, uint8 DepthPriority = 0, float Thickness = 0.f) {}
+inline void DrawDebugBoxRoundedCone(const UWorld* InWorld, FVector const& Origin, FQuat const& Rotation, float Width, float Height, float Length, float ConeAngle, int32 NumSides, FColor const& DrawColor, bool bPersistentLines = false, float LifeTime = -1.f, uint8 DepthPriority = 0, float Thickness = 0.f) {}
+
+#endif
 
 #if ENABLE_ATOM_DEBUG
 
@@ -63,9 +79,11 @@ namespace Atom
 			TArray<FName> SoloSoundClass;
 			TArray<FName> SoloSoundWave;
 			TArray<FName> SoloSoundCue;
+			TArray<FName> SoloBus;
 			TArray<FName> MuteSoundClass;
 			TArray<FName> MuteSoundWave;
 			TArray<FName> MuteSoundCue;
+			TArray<FName> MuteBus;
 
 			FString DebugAtomMixerSoundName;
 			FString DebugSoundName;
@@ -122,28 +140,38 @@ namespace Atom
 		void QuerySoloMuteSoundClass(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		void QuerySoloMuteSoundWave(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		void QuerySoloMuteSoundCue(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+		void QuerySoloMuteBus(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 
 		// Is Mute/Solos. (only audio thread).
 		bool IsSoloSoundClass(FName InName) const { return DebugNames.SoloSoundClass.Contains(InName); }
 		bool IsSoloSoundWave(FName InName) const { return DebugNames.SoloSoundWave.Contains(InName); }
 		bool IsSoloSoundCue(FName InName) const { return DebugNames.SoloSoundCue.Contains(InName); }
+		bool IsSoloBus(FName InName) const { return DebugNames.SoloBus.Contains(InName); }
 		bool IsMuteSoundClass(FName InName) const { return DebugNames.MuteSoundClass.Contains(InName); }
 		bool IsMuteSoundWave(FName InName) const { return DebugNames.MuteSoundWave.Contains(InName); }
 		bool IsMuteSoundCue(FName InName) const { return DebugNames.MuteSoundCue.Contains(InName); }
+		bool IsMuteBus(FName InName) const { return DebugNames.MuteBus.Contains(InName); }
+
+		// Whether any bus is currently explicitly soloed (used to know if non-soloed buses must be implicitly muted).
+		bool HasAnySoloedBus() const { return DebugNames.SoloBus.Num() > 0; }
 
 		// Mute/Solos toggles. (any thread). (If exclusive, toggle-on will clear everything first, and toggle-off will clear all).
 		void ToggleSoloSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundClass, bExclusive); }
 		void ToggleSoloSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundWave, bExclusive); }
 		void ToggleSoloSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundCue, bExclusive); }
+		void ToggleSoloBus(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloBus, bExclusive); }
 		void ToggleMuteSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundClass, bExclusive); }
 		void ToggleMuteSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundWave, bExclusive); }
 		void ToggleMuteSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundCue, bExclusive); }
+		void ToggleMuteBus(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteBus, bExclusive); }
 
 		// Set Mute/Solo. (any thread).
 		void SetMuteSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundCue, bInOnOff); }
 		void SetMuteSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundWave, bInOnOff); }
+		void SetMuteBus(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteBus, bInOnOff); }
 		void SetSoloSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundCue, bInOnOff); }
 		void SetSoloSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundWave, bInOnOff); }
+		void SetSoloBus(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloBus, bInOnOff); }
 
 		void SetAtomMixerDebugSound(const TCHAR* SoundName);
 		void SetAtomDebugSound(const TCHAR* SoundName);

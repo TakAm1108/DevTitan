@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -246,6 +246,11 @@ TSharedRef<SWidget> FSubObjectPicker::OnGetMenuContent()
 
 		FAssetData ParentAssetData;
 		ParentHandle->GetValue(ParentAssetData);
+
+		if (!ParentAssetData.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
 
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("BrowseHeader", "Browse"));
 		{

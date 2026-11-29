@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -21,8 +21,11 @@
 #include "Modulation/AtomModulationDestination.h"
 
 #include "Extensions/IAtomEndpoint.h"
+#include "Extensions/IAtomSoundfieldFormat.h"
 
 #include "AtomBus.generated.h"
+
+#define CRI_API CRIWARECORE_API
 
 // Forward Defenitions
 class FAtomRuntime;
@@ -51,16 +54,16 @@ enum class EAtomBusSendType : uint8
  *****************************************************************************/
 
 USTRUCT(Blueprintable)
-struct CRIWARECORE_API FAtomChannelLevelMatrix
+struct FAtomChannelLevelMatrix
 {
 	GENERATED_BODY()
 
 public:
 
-	FAtomChannelLevelMatrix();
+	CRI_API FAtomChannelLevelMatrix();
 
 	/** */
-	FAtomChannelLevelMatrix(int NumInputChannels, int NumOutputChannels);
+	CRI_API FAtomChannelLevelMatrix(int NumInputChannels, int NumOutputChannels);
 
 	// currently speaker format seams fixed in Atom
 	/*FAtomChannelLevelMatrix(const TArray<EAtomSpeaker>& InInputChannelArray, int NumOutputChannels)
@@ -76,10 +79,10 @@ public:
 	}*/
 
 	/** */
-	bool SetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel, float Level);
+	CRI_API bool SetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel, float Level);
 
 	/** */
-	float GetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel) const;
+	CRI_API float GetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel) const;
 
 	/** */
 	FORCEINLINE const float* GetLevelMatixData() const { return LevelMatrix.GetData(); }
@@ -91,10 +94,10 @@ public:
 	FORCEINLINE int32 GetNumOutputChannels() const { return OutputChannelArray.Num(); }
 
 	/** */
-	void SetIdentity();
+	CRI_API void SetIdentity();
 	
-	void UpMix();
-	void DownMix();
+	CRI_API void UpMix();
+	CRI_API void DownMix();
 
 private:
 
@@ -116,14 +119,14 @@ private:
  *****************************************************************************/
 
 USTRUCT(BlueprintType)
-struct CRIWARECORE_API FAtomPanning
+struct FAtomPanning
 {
 	GENERATED_BODY()
 
 public:
 
-	FAtomPanning();
-	FAtomPanning(float Volume, float Angle, float Distance, float Wideness, float Spread);
+	CRI_API FAtomPanning();
+	CRI_API FAtomPanning(float Volume, float Angle, float Distance, float Wideness, float Spread);
 
 	/** */
 	UPROPERTY(EditAnywhere, Category = "Level Mixer", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", SliderExponent = "5"))
@@ -307,7 +310,7 @@ class UAtomEndpointBase
 
 public:
 
-	CRIWARECORE_API UAtomEndpointBase(const FObjectInitializer& ObjectInitializer);
+	CRI_API UAtomEndpointBase(const FObjectInitializer& ObjectInitializer);
 };
 
 UCLASS(Config = CriWare, HideCategories = Object, MinimalApi, EditInlineNew, BlueprintType, Meta = (DisplayName = "Atom Endpoint"))
@@ -318,12 +321,13 @@ class UAtomEndpoint
 
 public:
 
-	CRIWARECORE_API UAtomEndpoint(const FObjectInitializer& ObjectInitializer);
+	CRI_API UAtomEndpoint(const FObjectInitializer& ObjectInitializer);
 
-	CRIWARECORE_API const UAtomEndpointSettingsBase* GetEndpointSettings(const TSubclassOf<UAtomEndpointSettingsBase>& EndpointSettingsClass) const;
+	CRI_API const UAtomEndpointSettingsBase* GetEndpointSettings(const TSubclassOf<UAtomEndpointSettingsBase>& EndpointSettingsClass) const;
 
 #if WITH_EDITORONLY_DATA
-	CRIWARECORE_API void Serialize(FArchive& Ar);
+	CRI_API virtual void Serialize(FArchive& Ar) override;
+	CRI_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Number and configuration of channels to output to buses. (Currently redefining mixer output type is not available in Atom.) */
@@ -347,11 +351,17 @@ class UAtomSoundfieldEndpoint
 
 public:
 
-	CRIWARECORE_API UAtomSoundfieldEndpoint(const FObjectInitializer& ObjectInitializer);
+	CRI_API UAtomSoundfieldEndpoint(const FObjectInitializer& ObjectInitializer);
 
 	/** Type of the soundfield endpoint to apply. (Currently redefining mixer output type is not available in Atom.) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, AssetRegistrySearchable, Category = "Sound Renderer", Meta = (Tooltip = ""))
 	EAtomSoundfieldRendererType SoundfieldRendererType;
+
+	UPROPERTY(VisibleAnywhere, Category = "Sound Renderer", Instanced, meta = (ShowOnlyInnerProperties))
+	TObjectPtr<UAtomSoundfieldEncodingSettingsBase> EncodingSettings;
+
+	UPROPERTY()
+	TSubclassOf<UAtomSoundfieldEncodingSettingsBase> EncodingSettingsClass;
 };
 
 /*
@@ -369,12 +379,12 @@ class UAtomBus
 
 public:
 
-	CRIWARECORE_API UAtomBus(const FObjectInitializer& ObjectInitializer);
+	CRI_API UAtomBus(const FObjectInitializer& ObjectInitializer);
 	
 	void Init(const FString& InBusName, int InBusIndex);
 
 	//~ Begin UObject Interface
-	CRIWARECORE_API virtual void PostInitProperties() override;
+	CRI_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
 
 	/**
@@ -383,14 +393,14 @@ public:
 	* @param	InThis		AtomBus we are adding references from.
 	* @param	Collector	Reference Collector
 	*/
-	CRIWARECORE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	CRI_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
 
-	//CRIWARECORE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
-	CRIWARECORE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	CRIWARECORE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	CRIWARECORE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	//CRI_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	CRI_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	CRI_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CRI_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 	static TArray<TObjectPtr<UAtomBusEffectPreset>> BackupBusEffectChain;
 #endif
@@ -399,11 +409,11 @@ protected:
 public:
 
 	/** The attack time in milliseconds for the envelope follower. Delegate callbacks can be registered to get the envelope value of sounds played with this DSP bus. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EnvelopeFollower, meta = (ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Envelope Follower", meta = (ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerAttackTime;
 
 	/** The release time in milliseconds for the envelope follower. Delegate callbacks can be registered to get the envelope value of sounds played with this DSP bus. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EnvelopeFollower, meta = (ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Envelope Follower", meta = (ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerReleaseTime;
 
 	/** The output volume of the bus in Decibels. Applied after bus effects and analysis are performed. */
@@ -430,11 +440,11 @@ public:
 	TArray<FAtomBusSend> Sends;
 
 	/** Whether to override settings of the current endpoint for this bus. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mixer Output", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mixer Output")
 	bool bOverrideEndpoint = false;
 
 	/** The current mixer output endpoint for this bus. Overrides to setup specfic output settings. */
-	UPROPERTY(VisibleAnyWhere, BlueprintReadOnly, Category = "Mixer Output", meta=(EditCondition = "bOverrideEndpoint"))
+	UPROPERTY(VisibleAnyWhere, BlueprintReadOnly, Instanced, Category = "Mixer Output", meta=(EditCondition = "bOverrideEndpoint"))
 	TObjectPtr<UAtomEndpointBase> Endpoint = nullptr;
 
 	// Blueprint delegate for when a recorded file is finished exporting.
@@ -443,34 +453,34 @@ public:
 
 	// Start recording the audio from this Atom bus.
 	//UFUNCTION(BlueprintCallable, Category = "Atom|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Start Recording Submix Output"))
-	//CRIWARECORE_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration);
+	//CRI_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration);
 
-	//CRIWARECORE_API void StartRecordingOutput(FAtomRuntime* InAtomRuntime, float ExpectedDuration);
+	//CRI_API void StartRecordingOutput(FAtomRuntime* InAtomRuntime, float ExpectedDuration);
 
 	// Finish recording the audio from this Atom bus and export it as a wav file or a UAtomSoundWave.
 	//UFUNCTION(BlueprintCallable, Category = "Atom|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Submix Output"))
-	//CRIWARECORE_API void StopRecordingOutput(const UObject* WorldContextObject, EAtomRecordingExportType ExportType, const FString& Name, FString Path, UAtomSoundWave* ExistingSoundWaveToOverwrite = nullptr);
+	//CRI_API void StopRecordingOutput(const UObject* WorldContextObject, EAtomRecordingExportType ExportType, const FString& Name, FString Path, UAtomSoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
-	//CRIWARECORE_API void StopRecordingOutput(FAtomRuntime* InAtomRuntime, EAtomRecordingExportType ExportType, const FString& Name, FString Path, UAtomSoundWave* ExistingSoundWaveToOverwrite = nullptr);
+	//CRI_API void StopRecordingOutput(FAtomRuntime* InAtomRuntime, EAtomRecordingExportType ExportType, const FString& Name, FString Path, UAtomSoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
 	// Start envelope following the Atom bus output. Register with OnAtomBusEnvelope to receive envelope follower data in BP.
 	UFUNCTION(BlueprintCallable, Category = "Atom|EnvelopeFollowing", meta = (WorldContext = "WorldContextObject"))
-	CRIWARECORE_API void StartEnvelopeFollowing(const UObject* WorldContextObject);
+	CRI_API void StartEnvelopeFollowing(const UObject* WorldContextObject);
 
-	CRIWARECORE_API void StartEnvelopeFollowing(FAtomRuntime* InAtomRuntime);
+	CRI_API void StartEnvelopeFollowing(FAtomRuntime* InAtomRuntime);
 
 	// Stop envelope following the Atom bus output.
 	UFUNCTION(BlueprintCallable, Category = "Atom|EnvelopeFollowing", meta = (WorldContext = "WorldContextObject"))
-	CRIWARECORE_API void StopEnvelopeFollowing(const UObject* WorldContextObject);
+	CRI_API void StopEnvelopeFollowing(const UObject* WorldContextObject);
 
-	CRIWARECORE_API void StopEnvelopeFollowing(FAtomRuntime* InAtomRuntime);
+	CRI_API void StopEnvelopeFollowing(FAtomRuntime* InAtomRuntime);
 
 	/**
 	 *	Adds an envelope follower delegate to the Atom bus when envelope following is enabled on this DSP bus.
 	 *	@param	OnAtomBusEnvelopeBP	Event to fire when new envelope data is available.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|EnvelopeFollowing", meta = (WorldContext = "WorldContextObject"))
-	CRIWARECORE_API void AddEnvelopeFollowerDelegate(const UObject* WorldContextObject, const FOnAtomBusEnvelopeBP& OnAtomBusEnvelopeBP);
+	CRI_API void AddEnvelopeFollowerDelegate(const UObject* WorldContextObject, const FOnAtomBusEnvelopeBP& OnAtomBusEnvelopeBP);
 
 	/**
 	 *	Adds a spectral analysis delegate to receive notifications when this Atom bus has spectrum analysis enabled.
@@ -486,116 +496,120 @@ public:
 	 *	@param  AutoRangeReleaseTime            The time (in seconds) it takes for the range to shrink to 90% of a smaller range.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Spectrum", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 3))
-	CRIWARECORE_API void AddSpectralAnalysisDelegate(const UObject* WorldContextObject, const TArray<FAtomBusSpectralAnalysisBandSettings>& InBandSettings, const FOnAtomBusSpectralAnalysisBP& OnAtomBusSpectralAnalysisBP, float UpdateRate = 10.f, float DecibelNoiseFloor = -40.f, bool bDoNormalize = true, bool bDoAutoRange = false, float AutoRangeAttackTime = 0.1f, float AutoRangeReleaseTime = 60.f);
+	CRI_API void AddSpectralAnalysisDelegate(const UObject* WorldContextObject, const TArray<FAtomBusSpectralAnalysisBandSettings>& InBandSettings, const FOnAtomBusSpectralAnalysisBP& OnAtomBusSpectralAnalysisBP, float UpdateRate = 10.f, float DecibelNoiseFloor = -40.f, bool bDoNormalize = true, bool bDoAutoRange = false, float AutoRangeAttackTime = 0.1f, float AutoRangeReleaseTime = 60.f);
 
 	/**
 	 *	Remove a spectral analysis delegate.
 	 *  @param  OnAtomBusSpectralAnalysisBP		The event delegate to remove.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Spectrum", meta = (WorldContext = "WorldContextObject"))
-	CRIWARECORE_API void RemoveSpectralAnalysisDelegate(const UObject* WorldContextObject, const FOnAtomBusSpectralAnalysisBP& OnAtomBusSpectralAnalysisBP);
+	CRI_API void RemoveSpectralAnalysisDelegate(const UObject* WorldContextObject, const FOnAtomBusSpectralAnalysisBP& OnAtomBusSpectralAnalysisBP);
 
 	/** Start spectrum analysis of the audio output. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
-	CRIWARECORE_API void StartSpectralAnalysis(const UObject* WorldContextObject, EAtomFFTSize FFTSize = EAtomFFTSize::DefaultSize, EAtomFFTPeakInterpolationMethod InterpolationMethod = EAtomFFTPeakInterpolationMethod::Linear, EAtomFFTWindowType WindowType = EAtomFFTWindowType::Hann, float HopSize = 0, EAtomSpectrumType SpectrumType = EAtomSpectrumType::MagnitudeSpectrum);
+	CRI_API void StartSpectralAnalysis(const UObject* WorldContextObject, EAtomFFTSize FFTSize = EAtomFFTSize::DefaultSize, EAtomFFTPeakInterpolationMethod InterpolationMethod = EAtomFFTPeakInterpolationMethod::Linear, EAtomFFTWindowType WindowType = EAtomFFTWindowType::Hann, float HopSize = 0, EAtomSpectrumType SpectrumType = EAtomSpectrumType::MagnitudeSpectrum);
 
-	CRIWARECORE_API void StartSpectralAnalysis(FAtomRuntime* InAtomRuntime, EAtomFFTSize FFTSize = EAtomFFTSize::DefaultSize, EAtomFFTPeakInterpolationMethod InterpolationMethod = EAtomFFTPeakInterpolationMethod::Linear, EAtomFFTWindowType WindowType = EAtomFFTWindowType::Hann, float HopSize = 0, EAtomSpectrumType SpectrumType = EAtomSpectrumType::MagnitudeSpectrum);
+	CRI_API void StartSpectralAnalysis(FAtomRuntime* InAtomRuntime, EAtomFFTSize FFTSize = EAtomFFTSize::DefaultSize, EAtomFFTPeakInterpolationMethod InterpolationMethod = EAtomFFTPeakInterpolationMethod::Linear, EAtomFFTWindowType WindowType = EAtomFFTWindowType::Hann, float HopSize = 0, EAtomSpectrumType SpectrumType = EAtomSpectrumType::MagnitudeSpectrum);
 
 	/** Stop spectrum analysis of the audio output. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
-	CRIWARECORE_API void StopSpectralAnalysis(const UObject* WorldContextObject);
+	CRI_API void StopSpectralAnalysis(const UObject* WorldContextObject);
 
-	CRIWARECORE_API void StopSpectralAnalysis(FAtomRuntime* InAtomRuntime);
+	CRI_API void StopSpectralAnalysis(FAtomRuntime* InAtomRuntime);
 
 	/** Sets the output volume of the bus in linear gain. This dynamic volume acts as a multiplier on the OutputVolume property of this bus.  */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer", meta = (WorldContext = "WorldContextObject", DisplayName = "SetBusOutputVolume (linear gain)"))
-	CRIWARECORE_API void SetBusOutputVolume(const UObject* WorldContextObject, float InOutputVolume);
+	CRI_API void SetBusOutputVolume(const UObject* WorldContextObject, float InOutputVolume);
 
 	/** */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer", meta = (WorldContext = "WorldContextObject"))
-	CRIWARECORE_API float GetBusOutputVolume(const UObject* WorldContextObject) const;
+	CRI_API float GetBusOutputVolume(const UObject* WorldContextObject) const;
 
 	/** Sets the output volume of the bus in linear gain. This dynamic level acts as a multiplier on the WetLevel property of this bus.  */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer", meta = (WorldContext = "WorldContextObject", DisplayName = "SetBusWetLevel (linear gain)"))
-	CRIWARECORE_API void SetBusWetLevel(const UObject* WorldContextObject, float InWetLevel);
+	CRI_API void SetBusWetLevel(const UObject* WorldContextObject, float InWetLevel);
 
 	/** */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer")
-	CRIWARECORE_API float GetBusWetLevel() const;
+	CRI_API float GetBusWetLevel() const;
 
 	/** Sets the output volume of the bus in linear gain. This dynamic level acts as a multiplier on the DryLevel property of this bus.  */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer", meta = (WorldContext = "WorldContextObject", DisplayName = "SetBusDryLevel (linear gain)"))
-	CRIWARECORE_API void SetBusDryLevel(const UObject* WorldContextObject, float InDryLevel);
+	CRI_API void SetBusDryLevel(const UObject* WorldContextObject, float InDryLevel);
 
 	/** */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer")
-	CRIWARECORE_API float GetBusDryLevel() const;
+	CRI_API float GetBusDryLevel() const;
 
 	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Atom|Level Mixer")
-	CRIWARECORE_API void SetPanning(const FAtomPanning& PanningSetting);
+	CRI_API void SetPanning(const FAtomPanning& PanningSetting);
 
 	UFUNCTION(BlueprintCallable, BlueprintGetter, Category = "Atom|Level Mixer")
-	CRIWARECORE_API FAtomPanning GetPanning() const;
+	CRI_API FAtomPanning GetPanning() const;
 
 	/** */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer")
-	CRIWARECORE_API void SetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel, float Level);
+	CRI_API void SetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel, float Level);
 
 	/** */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer")
-	CRIWARECORE_API float GetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel);
+	CRI_API float GetChannelLevel(EAtomSpeaker InChannel, EAtomSpeaker OutChannel);
 
 	/** */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer")
-	CRIWARECORE_API void ResetChannelLevelMatrix();
+	CRI_API void ResetChannelLevelMatrix();
 
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer")
-	CRIWARECORE_API void SetSendLevel(int SendIndex, float Level);
+	CRI_API void SetSendLevel(int SendIndex, float Level);
 
 	UFUNCTION(BlueprintCallable, Category = "Atom|Level Mixer")
-	CRIWARECORE_API float GetSendLevel(int SendIndex);
+	CRI_API float GetSendLevel(int SendIndex);
+
+	/** Returns true if InDestinationBus already has an active send (Level > 0) back to this bus, i.e. enabling
+	  * a send to InDestinationBus would create a cyclic bus routing (A -> B -> A), which the SDK does not support. */
+	CRI_API bool WouldCreateCyclicSend(const UAtomBus* InDestinationBus) const;
 
 	/** Sets preset to corresponding bus effect, overriding previous preset if present and retrun false when effect type is not valid with this bus. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Effects")
-	CRIWARECORE_API bool SetEffectPreset(UAtomBusEffectPreset* InEffectPreset);
+	CRI_API bool SetEffectPreset(UAtomBusEffectPreset* InEffectPreset);
 
 	/** Removes preset to corresponding bus effect, default bus effect settings will be restored. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Effects")
-	CRIWARECORE_API bool RemoveEffectPreset(UAtomBusEffectPreset* InEffectPreset);
+	CRI_API bool RemoveEffectPreset(UAtomBusEffectPreset* InEffectPreset);
 
 	UFUNCTION(BlueprintCallable, Category = "Atom|Effects")
-	CRIWARECORE_API bool SetDefaultEffectPreset(int32 InEffectIndex);
+	CRI_API bool SetDefaultEffectPreset(int32 InEffectIndex);
 	
 	UFUNCTION(BlueprintCallable, Category = "Atom|Effects")
-	CRIWARECORE_API UAtomBusEffectPreset* GetEffectPreset(int32 InEffectIndex)
+	CRI_API UAtomBusEffectPreset* GetEffectPreset(int32 InEffectIndex)
 	{
 		return BusEffectChain.IsValidIndex(InEffectIndex) ? BusEffectChain[InEffectIndex] : nullptr;
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Atom|Effects")
-	CRIWARECORE_API int32 GetNumEffectPresets() { return BusEffectChain.Num(); }
+	CRI_API int32 GetNumEffectPresets() { return BusEffectChain.Num(); }
 
 	/** Finds the given preset if it is actualy used in this bus. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Effects")
-	CRIWARECORE_API int32 FindEffectPreset(UAtomBusEffectPreset* InEffectPreset) const;
+	CRI_API int32 FindEffectPreset(UAtomBusEffectPreset* InEffectPreset) const;
 
 	/** Gets the Parent holder rack of this bus. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Bus")
-	CRIWARECORE_API UAtomRackBase* GetRack() const;
+	CRI_API UAtomRackBase* GetRack() const;
 
 	/** Whether this bus is a main bus. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Bus")
-	CRIWARECORE_API bool IsMainBus() const { return BusIndex == 0; }
+	CRI_API bool IsMainBus() const { return BusIndex == 0; }
 
 	/** Gets the bus name identifier. */
 	FORCEINLINE const FString& GetBusName() const { return BusName; }
 
 	/** Reset this bus to default values, uses DspSetting if available (Editor). */
-	CRIWARECORE_API void Reset(bool bApplyToAtom = true);
+	CRI_API void Reset(bool bApplyToAtom = true);
 
-	static CRIWARECORE_API FAtomSoundSpectrumAnalyzerSettings GetSpectrumAnalyzerSettings(EAtomFFTSize FFTSize, EAtomFFTPeakInterpolationMethod InterpolationMethod, EAtomFFTWindowType WindowType, float HopSize, EAtomSpectrumType SpectrumType);
+	static CRI_API FAtomSoundSpectrumAnalyzerSettings GetSpectrumAnalyzerSettings(EAtomFFTSize FFTSize, EAtomFFTPeakInterpolationMethod InterpolationMethod, EAtomFFTWindowType WindowType, float HopSize, EAtomSpectrumType SpectrumType);
 
-	static CRIWARECORE_API FAtomSoundSpectrumAnalyzerDelegateSettings GetSpectrumAnalysisDelegateSettings(const TArray<FAtomBusSpectralAnalysisBandSettings>& InBandSettings, float UpdateRate, float DecibelNoiseFloor, bool bDoNormalize, bool bDoAutoRange, float AutoRangeAttackTime, float AutoRangeReleaseTime);
+	static CRI_API FAtomSoundSpectrumAnalyzerDelegateSettings GetSpectrumAnalysisDelegateSettings(const TArray<FAtomBusSpectralAnalysisBandSettings>& InBandSettings, float UpdateRate, float DecibelNoiseFloor, bool bDoNormalize, bool bDoAutoRange, float AutoRangeAttackTime, float AutoRangeReleaseTime);
 
 protected:
 
@@ -613,7 +627,7 @@ protected:
 	void PushModulationChanges();
 
 	/** Name of this bus.*/
-	UPROPERTY(VisibleAnyWhere, BlueprintReadOnly, Category = "Bus")
+	UPROPERTY(VisibleAnyWhere, BlueprintReadOnly, Category = "Atom Bus")
 	FString BusName;
 
 	/** The panning settings for this bus. */
@@ -701,3 +715,5 @@ private:
 	friend class Atom::FMixerSubmix;
 	friend class Atom::FAtomExPlayback;
 };
+
+#undef CRI_API

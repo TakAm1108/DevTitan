@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -16,6 +16,7 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/World.h"
+#include "Engine/Blueprint.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Text.h"
 #include "Misc/CoreDelegates.h"

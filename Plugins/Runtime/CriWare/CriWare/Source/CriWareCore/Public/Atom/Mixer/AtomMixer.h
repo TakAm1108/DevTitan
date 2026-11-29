@@ -1,4 +1,4 @@
-﻿
+
 //
 // Notes: 
 // 
@@ -118,8 +118,8 @@ namespace Atom
 		/** The name of the audio device */
 		FString Name;
 
-		/** ID of the device. */
-		FString DeviceID;
+		/** ID of the runtime. */
+		FString RuntimeID;
 
 		/** The number of channels supported by the audio device */
 		int32 NumChannels;
@@ -147,7 +147,7 @@ namespace Atom
 		void Reset()
 		{
 			Name = TEXT("Unknown");
-			DeviceID = TEXT("Unknown");
+			RuntimeID = TEXT("Unknown");
 			NumChannels = 0;
 			NumDirectOutChannels = 0;
 			SampleRate = 0;

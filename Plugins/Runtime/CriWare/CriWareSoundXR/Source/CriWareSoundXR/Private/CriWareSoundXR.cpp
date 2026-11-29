@@ -72,7 +72,6 @@ public:
 		{
 		case EAtomPlugin::Runtime:
 			return &SoundXRAtomRuntimePluginFactory;
-			break;
 		default:
 			return nullptr;
 		}

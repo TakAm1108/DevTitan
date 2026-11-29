@@ -1,35 +1,24 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "2.5.1-0+UE5_LE",
+	"VersionName": "2.6.1.1-0+UE5_LE",
 	"FriendlyName": "CriWare ADX Mixer",
-	"Description": "Experimental Support for new ADX Mixer.",
+	"Description": "Deprecated since 2.6 - this plugin no longer does anything. Its behavior (bus routing to a mixer endpoint, Atom Craft Mixer2) is now built into CriWareCore, controlled by Project Settings > Atom|Sound Renderer > Enable Atom Bus Endpoints. This plugin will be removed in a future release; you no longer need to enable it.",
 	"Category": "CriWare",
 	"CreatedBy": "CRI Middleware Co., Ltd.",
 	"CreatedByURL": "https://game.criware.jp",
 	"DocsURL": "https://game.criware.jp/learn/manual/",
 	"SupportURL": "https://www.criware.jp/",
 	"EnabledByDefault": false,
-	"CanContainContent": true,
+	"CanContainContent": false,
 	"IsBetaVersion": false,
-	"IsExperimentalVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
 		{
 			"Name": "CriWareAtomMixer",
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit"
-		},
-		{
-			"Name": "CriWareAtomMixerEditor",
-			"Type": "Editor",
-			"LoadingPhase": "PostConfigInit"
-		}
-	],
-	"Plugins": [
-		{
-			"Name": "CriWare",
-			"Enabled": true
 		}
 	]
 }

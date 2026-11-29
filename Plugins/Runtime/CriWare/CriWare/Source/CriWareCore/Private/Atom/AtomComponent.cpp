@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -28,6 +28,8 @@
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomActiveSound.h"
 #include "Atom/AtomSoundCue.h"
+#include "Atom/AtomCustomVersion.h"
+#include "Atom/AtomTraceUtil.h"
 #include "Atom/Interfaces/IAtomActorAisacParameter.h"
 #include "Atom/Mixer/Quartz/AtomMixerClockHandle.h"
 #include "Atom/Mixer/Quartz/AtomQuartzSubsystem.h"
@@ -204,12 +206,7 @@ void UAtomComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	//Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
-
-	/*if (Ar.IsLoading() && Ar.CustomVer(FFrameworkObjectVersion::GUID) < FFrameworkObjectVersion::ChangeAudioComponentOverrideSubtitlePriorityDefault)
-	{
-
-	}*/
+	Ar.UsingCustomVersion(FAtomCustomVersion::GUID);
 }
 
 void UAtomComponent::PostLoad()
@@ -698,7 +695,8 @@ void UAtomComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestDa
 
 	AtomRuntime->GetMaxDistanceAndFocusFactor(SoundToPlay, World, Location, AttenuationSettingsToApply, MaxDistance, FocusFactor);
 
-	FAtomActiveSound NewActiveSound;
+	TSharedRef<FAtomActiveSound> NewSharedActiveSound = MakeShared<FAtomActiveSound>();
+	FAtomActiveSound& NewActiveSound = NewSharedActiveSound.Get();
 	NewActiveSound.SetAtomComponent(*this);
 	NewActiveSound.SetWorld(World);
 	NewActiveSound.SetSound(SoundToPlay);
@@ -873,7 +871,13 @@ void UAtomComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestDa
 	TArray<FAtomAisacParameter> InstanceParamsCopy = InstanceParameters;
 	FAtomAisacParameter::Merge(MoveTemp(InstanceParamsCopy), SoundAisacParams);
 
-	AtomRuntime->AddNewActiveSound(NewActiveSound, MoveTemp(SoundAisacParams));
+#if ATOM_PROFILERTRACE_ENABLED
+	const FString* EventLogID = &Atom::Trace::EventLog::ID::PlayRequestAtomComponent;
+#else
+	const FString* EventLogID = nullptr;
+#endif // ATOM_PROFILERTRACE_ENABLED
+
+	AtomRuntime->AddNewActiveSound(NewSharedActiveSound, MoveTemp(SoundAisacParams), EventLogID);
 
 	LastSoundPlayOrder = NewActiveSound.GetPlayOrder();
 
@@ -951,14 +955,16 @@ void UAtomComponent::AdjustVolumeInternal(float AdjustVolumeDuration, float Adju
 
 	AdjustVolumeDuration = FMath::Max(0.0f, AdjustVolumeDuration);
 	AdjustVolumeLevel = FMath::Max(0.0f, AdjustVolumeLevel);
-	if (FMath::IsNearlyZero(AdjustVolumeDuration) && FMath::IsNearlyZero(AdjustVolumeLevel))
+
+	if (Sound && Sound->VirtualizationMode == EAtomVirtualizationMode::StopWhenSilent && FMath::IsNearlyZero(AdjustVolumeDuration) && FMath::IsNearlyZero(AdjustVolumeLevel))
 	{
 		Stop();
 		return;
 	}
 
+	const bool bStopWhenSilent = (Sound && Sound->VirtualizationMode == EAtomVirtualizationMode::StopWhenSilent);
 	const bool bWasFadingOut = bIsFadingOut;
-	bIsFadingOut = bInIsFadeOut || FMath::IsNearlyZero(AdjustVolumeLevel);
+	bIsFadingOut = bInIsFadeOut || (bStopWhenSilent && FMath::IsNearlyZero(AdjustVolumeLevel));
 
 	if (bWasFadingOut != bIsFadingOut)
 	{
@@ -966,7 +972,7 @@ void UAtomComponent::AdjustVolumeInternal(float AdjustVolumeDuration, float Adju
 	}
 
 	DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.AdjustVolume"), STAT_AtomAdjustVolume, STATGROUP_AtomThreadCommands);
-	AtomRuntime->SendCommandToActiveSounds(AtomComponentID, [bInIsFadeOut, AdjustVolumeLevel, AdjustVolumeDuration, FadeCurve](FAtomActiveSound& ActiveSound)
+	AtomRuntime->SendCommandToActiveSounds(AtomComponentID, [bInIsFadeOut, AdjustVolumeLevel, AdjustVolumeDuration, FadeCurve, bStopWhenSilent](FAtomActiveSound& ActiveSound)
 	{
 		FAtomVolumeFader& Fader = ActiveSound.ComponentVolumeFader;
 		const float InitialTargetVolume = Fader.GetTargetVolume();
@@ -994,7 +1000,7 @@ void UAtomComponent::AdjustVolumeInternal(float AdjustVolumeDuration, float Adju
 		}
 		else
 		{
-			ActiveSound.FadeOut = bInIsFadeOut || ToZeroVolume ? FAtomActiveSound::EFadeOut::User : FAtomActiveSound::EFadeOut::None;
+			ActiveSound.FadeOut = bInIsFadeOut || (ToZeroVolume && bStopWhenSilent) ? FAtomActiveSound::EFadeOut::User : FAtomActiveSound::EFadeOut::None;
 		}
 
 		if (bInIsFadeOut || ToZeroVolume)
@@ -1047,7 +1053,13 @@ void UAtomComponent::Stop()
 		GetWorld() ? GetWorld()->GetAudioTimeSeconds() : 0.0f, *GetFullName(),
 		Sound ? *Sound->GetName() : TEXT("nullptr"));
 
-	AtomRuntime->StopActiveSound(AtomComponentID);
+#if ATOM_PROFILERTRACE_ENABLED
+	const FString* EventLogID = &Atom::Trace::EventLog::ID::StopRequestAtomComponent;
+#else
+	const FString* EventLogID = nullptr;
+#endif // ATOM_PROFILERTRACE_ENABLED
+
+	AtomRuntime->StopActiveSound(AtomComponentID, EventLogID);
 
 	BroadcastPlayState();
 }
@@ -1238,11 +1250,11 @@ void UAtomComponent::UpdateSpriteTexture()
 
 		if (bAutoActivate)
 		{
-			SpriteComponent->SetSprite(LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorResources/AudioIcons/S_AudioComponent_AutoActivate.S_AudioComponent_AutoActivate")));
+			SpriteComponent->SetSprite(LoadObject<UTexture2D>(nullptr, TEXT("/CriWare/EditorResources/S_AtomComponent_AutoActivate.S_AtomComponent_AutoActivate")));
 		}
 		else
 		{
-			SpriteComponent->SetSprite(LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorResources/AudioIcons/S_AudioComponent.S_AudioComponent")));
+			SpriteComponent->SetSprite(LoadObject<UTexture2D>(nullptr, TEXT("/CriWare/EditorResources/S_AtomComponent.S_AtomComponent")));
 		}
 	}
 }
@@ -1895,14 +1907,14 @@ TSet<UAtomModulatorBase*> UAtomComponent::GetModulators(const EAtomModulationDes
 	return Modulators;
 }
 
-void UAtomComponent::SetMultiplePositions(TArray<FTransform> Positions, EAtomMultiPositionType MultiPositionType)
+void UAtomComponent::SetMultiplePositions(TArray<FTransform> Positions, EAtomMultiPositionType MultiPositionType, float DensityHeadroomScale)
 {
 	if (FAtomRuntime* AtomRuntime = GetAtomRuntime())
 	{
 		DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.AtomSetMultiplePositions"), STAT_AtomSetMultiplePositions, STATGROUP_AtomThreadCommands);
-		AtomRuntime->SendCommandToActiveSounds(AtomComponentID, [Positions, MultiPositionType](FAtomActiveSound& ActiveSound)
+		AtomRuntime->SendCommandToActiveSounds(AtomComponentID, [Positions, MultiPositionType, DensityHeadroomScale](FAtomActiveSound& ActiveSound)
 		{
-			ActiveSound.SetMultiplePositions(Positions, MultiPositionType);
+			ActiveSound.SetMultiplePositions(Positions, MultiPositionType, DensityHeadroomScale);
 		}, GET_STATID(STAT_AtomSetMultiplePositions));
 	}
 }

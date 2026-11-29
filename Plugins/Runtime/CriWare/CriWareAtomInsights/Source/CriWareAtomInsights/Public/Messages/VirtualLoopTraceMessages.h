@@ -1,12 +1,13 @@
-﻿
+
 #pragma once
 
 #include "Math/NumericLimits.h"
-#include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
-#include "Views/TableDashboardViewFactory.h"
 
-#include "CriWareDefines.h"
+#include "AtomInsightsTypes.h"
+#include "Cache/IAtomCachedMessage.h"
+#include "Messages/AnalyzerMessageQueue.h"
+#include "Views/TableDashboardViewFactory.h"
 
 #if !WITH_EDITOR
 #include "Common/PagedArray.h"
@@ -15,59 +16,52 @@
 
 namespace Atom::Insights
 {
-	struct FVirtualLoopMessageBase
+	namespace VirtualLoopMessageNames
+	{
+		extern const FName Virtualize;
+		extern const FName StopOrRealize;
+		extern const FName Update;
+	};
+
+	struct FVirtualLoopMessageBase : public IAtomCachedMessage
 	{
 		FVirtualLoopMessageBase() = default;
-		FVirtualLoopMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-			RuntimeID = static_cast<FAtomRuntimeId>(EventData.GetValue<uint32>("RuntimeID"));
-			Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
-			PlayOrder = EventData.GetValue<uint32>("PlayOrder");
-		}
+		FVirtualLoopMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint64 GetID() const override { return PlayOrder; }
 
 		FAtomRuntimeId RuntimeID = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
-		double Timestamp = 0.0;
 	};
-
-	using FVirtualLoopRealizeMessage = FVirtualLoopMessageBase;
-	using FVirtualLoopStopMessage = FVirtualLoopMessageBase;
 
 	struct FVirtualLoopVirtualizeMessage : public FVirtualLoopMessageBase
 	{
 		FVirtualLoopVirtualizeMessage() = default;
-		FVirtualLoopVirtualizeMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FVirtualLoopMessageBase(InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-			EventData.GetString("Name", Name);
-			ComponentID = EventData.GetValue<uint64>("ComponentID");
-		}
+		FVirtualLoopVirtualizeMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::Virtualize; }
+		virtual uint32 GetSizeOf() const override;
 
 		FString Name;
 		uint64 ComponentID = TNumericLimits<uint64>::Max();
 	};
 
+	struct FVirtualLoopStopOrRealizeMessage : public FVirtualLoopMessageBase
+	{
+		FVirtualLoopStopOrRealizeMessage() = default;
+		FVirtualLoopStopOrRealizeMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::StopOrRealize; }
+		virtual uint32 GetSizeOf() const override;
+	};
+
 	struct FVirtualLoopUpdateMessage : public FVirtualLoopMessageBase
 	{
 		FVirtualLoopUpdateMessage() = default;
-		FVirtualLoopUpdateMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FVirtualLoopMessageBase(InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-			TimeVirtualized = EventData.GetValue<float>("TimeVirtualized");
-			PlaybackTime = EventData.GetValue<float>("PlaybackTime");
-			UpdateInterval = EventData.GetValue<float>("UpdateInterval");
+		FVirtualLoopUpdateMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-			LocationX = EventData.GetValue<double>("LocationX");
-			LocationY = EventData.GetValue<double>("LocationY");
-			LocationZ = EventData.GetValue<double>("LocationZ");
-
-			RotatorPitch = EventData.GetValue<double>("RotatorPitch");
-			RotatorYaw = EventData.GetValue<double>("RotatorYaw");
-			RotatorRoll = EventData.GetValue<double>("RotatorRoll");
-		}
+		virtual const FName GetMessageName() const override { return VirtualLoopMessageNames::Update; }
+		virtual uint32 GetSizeOf() const override;
 
 		float TimeVirtualized = 0.0f;
 		float PlaybackTime = 0.0f;
@@ -106,28 +100,11 @@ namespace Atom::Insights
 
 	class FVirtualLoopMessages
 	{
-		TAnalyzerMessageQueue<FVirtualLoopVirtualizeMessage> VirtualizeMessages { 5.0 };
-		TAnalyzerMessageQueue<FVirtualLoopRealizeMessage> RealizeMessages { 5.0 };
-		TAnalyzerMessageQueue<FVirtualLoopStopMessage> StopMessages { 5.0 };
-		TAnalyzerMessageQueue<FVirtualLoopUpdateMessage> UpdateMessages { 0.1 };
+		TAnalyzerMessageQueue<FVirtualLoopVirtualizeMessage> VirtualizeMessages;
+		TAnalyzerMessageQueue<FVirtualLoopStopOrRealizeMessage> StopOrRealizeMessages;
+		TAnalyzerMessageQueue<FVirtualLoopUpdateMessage> UpdateMessages;
 
 		friend class FVirtualLoopTraceProvider;
 	};
 
-#if !WITH_EDITOR
-	struct FVirtualLoopSessionCachedMessages
-	{
-		FVirtualLoopSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-			: VirtualizeCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, StopOrRealizeCachedMessages(InSession.GetLinearAllocator(), 4096)
-			, UpdateCachedMessages(InSession.GetLinearAllocator(), 16384)
-		{
-
-		}
-
-		TraceServices::TPagedArray<FVirtualLoopVirtualizeMessage> VirtualizeCachedMessages;
-		TraceServices::TPagedArray<FVirtualLoopStopMessage> StopOrRealizeCachedMessages;
-		TraceServices::TPagedArray<FVirtualLoopUpdateMessage> UpdateCachedMessages;
-	};
-#endif // !WITH_EDITOR
 } // namespace

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -37,83 +37,73 @@ TSharedRef<IDetailCustomization> FAtomBusDetails::MakeInstance()
 void FAtomBusDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
 	// Add Bus information
-	IDetailCategoryBuilder& BusCategoryBuilder = DetailLayout.EditCategory(TEXT("Bus"));
+	IDetailCategoryBuilder& BusCategoryBuilder = DetailLayout.EditCategory(TEXT("Atom Bus"));
 	TSharedPtr<IPropertyHandle> BusNameHandle = DetailLayout.GetProperty(TEXT("BusName"));
 	BusCategoryBuilder.AddProperty(BusNameHandle);
 
-	if (GCriWare)
+	const bool bMixerEnabled = FAtomRuntime::AreAtomBusEndpointsEnabled();
+	bool bIsBusSupportEndpoint = false;
+
+	if (bMixerEnabled)
 	{
-		if (auto AtomRuntime = GCriWare->GetActiveAtomRuntime(); AtomRuntime.IsValid())
-		{
-			if (AtomRuntime->IsAtomMixerPluginEnabled())
-			{
-				TArray<TWeakObjectPtr<UObject>> Objects;
-				DetailLayout.GetObjectsBeingCustomized(Objects);
-				UAtomBus* AtomBus = CastChecked<UAtomBus>(Objects[0].Get());
+		TArray<TWeakObjectPtr<UObject>> Objects;
+		DetailLayout.GetObjectsBeingCustomized(Objects);
+		UAtomBus* AtomBus = CastChecked<UAtomBus>(Objects[0].Get());
 
-				const FAtomBusMixerOutputInfo OutputInfo = GetBusOutputInfoFromConfig(AtomBus);
+		const FAtomBusMixerOutputInfo OutputInfo = GetBusOutputInfoFromConfig(AtomBus);
+		bIsBusSupportEndpoint = OutputInfo.SoundRendererType != EAtomSoundRendererType::Asr;
 
-				BusCategoryBuilder.AddCustomRow(LOCTEXT("SpeakerChannelMap", "Speaker Channel Map"))
-					.NameContent()
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SpeakerChannelMapLabel", "Default Speaker Channel Map"))
-						.ToolTipText(LOCTEXT("SpeakerChannelMapTooltip", "The speaker channel map assigned to this bus in the DSP bus settings."))
-						.Font(DetailLayout.GetDetailFontItalic())
-					]
-					.ValueContent()
-					[
-						SNew(STextBlock)
-						.Text(UEnum::GetDisplayValueAsText(OutputInfo.SpeakerChannelMap))
-						.ToolTipText(LOCTEXT("SpeakerChannelMapTooltip", "The speaker channel map assigned to this bus in the DSP bus settings."))
-						.Font(DetailLayout.GetDetailFontItalic())
-					];
+		BusCategoryBuilder.AddCustomRow(LOCTEXT("SpeakerChannelMap", "Speaker Channel Map"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SpeakerChannelMapLabel", "Default Speaker Channel Map"))
+				.ToolTipText(LOCTEXT("SpeakerChannelMapTooltip", "The speaker channel map assigned to this bus in the DSP bus settings."))
+				.Font(DetailLayout.GetDetailFontItalic())
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+				.Text(UEnum::GetDisplayValueAsText(OutputInfo.SpeakerChannelMap))
+				.ToolTipText(LOCTEXT("SpeakerChannelMapTooltip", "The speaker channel map assigned to this bus in the DSP bus settings."))
+				.Font(DetailLayout.GetDetailFontItalic())
+			];
 
-				BusCategoryBuilder.AddCustomRow(LOCTEXT("SoundRendererType", "Sound Renderer Type"))
-					.NameContent()
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SoundRendererTypeLabel", "Default Sound Renderer Type"))
-						.ToolTipText(LOCTEXT("SoundRendererTypeTooltip", "The sound renderer type assigned to this bus in the DSP bus settings."))
-						.Font(DetailLayout.GetDetailFontItalic())
-					]
-					.ValueContent()
-					[
-						SNew(STextBlock)
-						.Text(UEnum::GetDisplayValueAsText(OutputInfo.SoundRendererType))
-						.ToolTipText(LOCTEXT("SoundRendererTypeTooltip", "The sound renderer type assigned to this bus in the DSP bus settings."))
-						.Font(DetailLayout.GetDetailFontItalic())
-					];
+		BusCategoryBuilder.AddCustomRow(LOCTEXT("SoundRendererType", "Sound Renderer Type"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SoundRendererTypeLabel", "Default Sound Renderer Type"))
+				.ToolTipText(LOCTEXT("SoundRendererTypeTooltip", "The sound renderer type assigned to this bus in the DSP bus settings."))
+				.Font(DetailLayout.GetDetailFontItalic())
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+				.Text(UEnum::GetDisplayValueAsText(OutputInfo.SoundRendererType))
+				.ToolTipText(LOCTEXT("SoundRendererTypeTooltip", "The sound renderer type assigned to this bus in the DSP bus settings."))
+				.Font(DetailLayout.GetDetailFontItalic())
+			];
 
-				BusCategoryBuilder.AddCustomRow(LOCTEXT("SoundfieldRendererType", "Soundfield Renderer Type"))
-					.NameContent()
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SoundfieldRendererTypeLabel", "Default Soundfield Renderer Type"))
-						.ToolTipText(LOCTEXT("SoundfieldRendererTypeTooltip", "The soundfield renderer type assigned to this bus in the DSP bus settings."))
-						.Font(DetailLayout.GetDetailFontItalic())
-					]
-					.ValueContent()
-					[
-						SNew(STextBlock)
-						.Text(UEnum::GetDisplayValueAsText(OutputInfo.SoundfieldRendererType))
-						.ToolTipText(LOCTEXT("SoundfieldRendererTypeTooltip", "The soundfield renderer type assigned to this bus in the DSP bus settings."))
-						.Font(DetailLayout.GetDetailFontItalic())
-					];
-			}
-			else
-			{
-				// Adjust endpoint settings visibility according to AtomMixerPlugin status 
-				TSharedPtr<IPropertyHandle> OverrideEndpointHandle = DetailLayout.GetProperty(TEXT("bOverrideEndpoint"));
-				OverrideEndpointHandle->MarkHiddenByCustomization();
-				TSharedPtr<IPropertyHandle> EndpointHandle = DetailLayout.GetProperty(TEXT("Endpoint"));
-				EndpointHandle->MarkHiddenByCustomization();
-			}
-		}
+		BusCategoryBuilder.AddCustomRow(LOCTEXT("SoundfieldRendererType", "Soundfield Renderer Type"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SoundfieldRendererTypeLabel", "Default Soundfield Renderer Type"))
+				.ToolTipText(LOCTEXT("SoundfieldRendererTypeTooltip", "The soundfield renderer type assigned to this bus in the DSP bus settings."))
+				.Font(DetailLayout.GetDetailFontItalic())
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+				.Text(UEnum::GetDisplayValueAsText(OutputInfo.SoundfieldRendererType))
+				.ToolTipText(LOCTEXT("SoundfieldRendererTypeTooltip", "The soundfield renderer type assigned to this bus in the DSP bus settings."))
+				.Font(DetailLayout.GetDetailFontItalic())
+			];
 	}
 
 	// Get Effects category
-	IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory(TEXT("Effects"));
+	IDetailCategoryBuilder& EffectCategoryBuilder = DetailLayout.EditCategory(TEXT("Effects"));
 
 	// Hide effect classes
 	TSharedPtr<IPropertyHandle> BusEffectClassesHandle = DetailLayout.GetProperty(TEXT("BusEffectChainClasses"));
@@ -123,9 +113,42 @@ void FAtomBusDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	TSharedPtr<IPropertyHandle> BusEffectChainHandle = DetailLayout.GetProperty(TEXT("BusEffectChain"));
 	TSharedRef<FDetailArrayBuilder> BusEffectChainBuilder = MakeShareable(new FDetailArrayBuilder(BusEffectChainHandle.ToSharedRef(), false));
 	BusEffectChainBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(this, &FAtomBusDetails::GenerateBusEffectPresetWidget));
-	CategoryBuilder.AddCustomBuilder(BusEffectChainBuilder);
+	EffectCategoryBuilder.AddCustomBuilder(BusEffectChainBuilder);
 
-	
+	// CUstomize Output endpoint category
+	if (bIsBusSupportEndpoint)
+	{
+		IDetailCategoryBuilder& OutputCategoryBuilder = DetailLayout.EditCategory(TEXT("Mixer Output"), LOCTEXT("MixerOutputCategoryName", "Output"));
+		TSharedPtr<IPropertyHandle> OverrideEndpointHandle = DetailLayout.GetProperty(TEXT("bOverrideEndpoint"));
+		OutputCategoryBuilder.AddProperty(OverrideEndpointHandle);
+		TSharedPtr<IPropertyHandle> EndpointHandle = DetailLayout.GetProperty(TEXT("Endpoint"));
+
+		auto AddChildProperty = [&](TSharedPtr<IPropertyHandle> ChildHandle)
+		{
+			if (ChildHandle.IsValid())
+			{
+				OutputCategoryBuilder.AddProperty(ChildHandle).EditCondition(TAttribute<bool>::Create([OverrideEndpointHandle]()
+				{
+					bool bOverride = false; OverrideEndpointHandle->GetValue(bOverride); return bOverride;
+				}), nullptr);
+			}
+		};
+
+		TSharedPtr<IPropertyHandle> ChildHandle = EndpointHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UAtomEndpoint, SpeakerChannelMap));
+		AddChildProperty(ChildHandle);
+		ChildHandle = EndpointHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UAtomEndpoint, SoundRendererType));
+		AddChildProperty(ChildHandle);
+		ChildHandle = EndpointHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UAtomEndpoint, EndpointSettings));
+		AddChildProperty(ChildHandle);
+		ChildHandle = EndpointHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UAtomSoundfieldEndpoint, SoundfieldRendererType));
+		AddChildProperty(ChildHandle);
+	}
+	else
+	{
+		// hide endpoint settings if mixer is not enabled or endpoint is not supported for this bus
+		DetailLayout.HideCategory(TEXT("Mixer Output"));
+		DetailLayout.HideCategory(TEXT("Sound Renderer"));
+	}
 }
 
 void FAtomBusDetails::GenerateBusEffectPresetWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 ArrayIndex, IDetailChildrenBuilder& ChildrenBuilder)

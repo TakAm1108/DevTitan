@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Containers/Array.h"
@@ -19,6 +19,8 @@ namespace Atom::Insights
 		Analysis,
 		AudioMeters,
 		AudioAnalyzerRack,
+		OutputMetering,
+		Plots
 	};
 
 	class IDashboardViewFactory
@@ -36,7 +38,7 @@ namespace Atom::Insights
 	class FTraceDashboardViewFactoryBase : public IDashboardViewFactory
 	{
 	public:
-	
+
 		const TArray<TSharedPtr<FTraceProviderBase>>& GetProviders() const
 		{
 			return Providers;

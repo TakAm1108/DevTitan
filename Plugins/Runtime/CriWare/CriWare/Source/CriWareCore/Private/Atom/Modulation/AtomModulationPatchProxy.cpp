@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomModulationPatchProxy.h"
 
 #include "Atom/AtomRuntime.h"
@@ -25,7 +25,7 @@ namespace AtomModulation
 	{
 	}
 
-	FModulationOutputProxy::FModulationOutputProxy(float InDefaultValue, const Audio::FModulationMixFunction& InMixFunction)
+	FModulationOutputProxy::FModulationOutputProxy(float InDefaultValue, const Atom::FModulationMixFunction& InMixFunction)
 		: MixFunction(InMixFunction)
 		, DefaultValue(InDefaultValue)
 	{

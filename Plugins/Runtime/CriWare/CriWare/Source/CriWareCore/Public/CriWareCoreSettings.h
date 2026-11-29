@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
 *
 * CRI Middleware SDK
 *
@@ -25,6 +25,16 @@ class UAtomConfig;
 class UAtomSoundClass;
 class UAtomConcurrency;
 
+UENUM()
+enum class EAtomAudioRouting : uint8
+{
+	Disable,
+
+	SoundSubmix UMETA(DisplayName = "Route to Unreal Submix", Tooltip = "Use a SoundSubmix listener to send audio to Unreal audio renderer."),
+
+	AudioComponent UMETA(DisplayName = "Route to AudioComponent", Tooltip = "Use AtomToAudioComponent to send audio to Unreal audio renderer.")
+};
+
 USTRUCT(BlueprintType)
 struct FAtomVoicesSettings
 {
@@ -41,7 +51,7 @@ public:
 
 	/** The number of channels used by a voice. (0 means "do not override".) */
 	UPROPERTY(config, EditAnyWhere, Category = "Voices", meta = (
-		ClampMin = "0", ClampMax = "16",
+		ClampMin = "0", ClampMax = "64",
 		DisplayName = "Number of Channels",
 		Tooltip = "Specifies the number of channels used by a voice."))
 	int32 NumChannels = 0;
@@ -103,7 +113,7 @@ public:
 
 	/** The number of channels used by a standard memory voice. (0 means "do not override".) */
 	UPROPERTY(config, EditAnyWhere, Category = "Standard Voices", meta = (
-		ClampMin = "0", ClampMax = "16",
+		ClampMin = "0", ClampMax = "64",
 		DisplayName = "Number of Channels for Standard Memory Voice",
 		Tooltip = "Specifies the number of channels used by a standard memory voice."))
 	int32 StandardMemoryVoiceNumChannels = 0;
@@ -124,7 +134,7 @@ public:
 
 	/** The number of channels used by a standard streaming voice. (0 means "do not override".) */
 	UPROPERTY(config, EditAnyWhere, Category = "Standard Voices", meta = (
-		ClampMin = "0", ClampMax = "16",
+		ClampMin = "0", ClampMax = "64",
 		DisplayName = "Number of Channels for Standard Streaming Voice",
 		Tooltip = "Specifies the number of channels used by a standard streaming voice."))
 	int32 StandardStreamingVoiceNumChannels = 0;
@@ -249,7 +259,6 @@ public:
 	//~ End UDeveloperSettings interface
 
 	//~ Begin UObject interface
-	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
@@ -321,16 +330,11 @@ public:
 
 	/** The maximum value for the pitch change. */
 	UPROPERTY(config, EditAnyWhere, Category = "Atom", meta = (
-		ClampMin = "0",
+		ClampMin = "0", UIMin = "0",
+		ClampMax = "9600", UIMax = "9600",
 		DisplayName = "Maximum Pitch Value (cents)",
 		Tooltip = "Specifies the maximum value for the pitch change in Cents."))
 	int32 MaxPitch;
-
-	/** The distance factor to use with Atom. */
-	UPROPERTY(config, EditAnyWhere, Category = "Atom", meta = (
-		ClampMin = "0",
-		Tooltip = "Specifies the distance factor to use with Atom."))
-	float DistanceFactor;
 
 	/** The maximum number of sounds that Atom can play at same time. */
 	UPROPERTY(config, EditAnyWhere, Category = "Atom", meta = (
@@ -393,13 +397,13 @@ public:
 
 	/** If enabled, Atom will route all sounds to Unreal Audio. */
 	UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
-		DisplayName = "Use Unreal Audio Sound Renderer (Experimental)",
-		Tooltip = "If enabled, Atom will route all sounds to Unreal Audio. (You need to restart the engine to apply.)"))
-	bool bUseUnrealSoundRenderer;
+		DisplayName = "Atom Audio Routing",
+		Tooltip = "The routing type to send audio from Adx Atom sound renderer to Unreal audio renderer."))
+	EAtomAudioRouting AtomAudioRouting;
 
 	/** The Unreal submix through which Atom sound is routed. */
 	UPROPERTY(config, EditAnywhere, Category = "Atom|Sound Renderer", meta = (
-		EditCondition = "bUseUnrealSoundRenderer",
+		EditCondition = "bUseUnrealSoundRenderer && AtomAudioRouting == EAtomAudioRouting::SoundSubmix",
 		DisplayName = "Unreal Submix To Route",
 		AllowedClasses = "/Script/Engine.SoundSubmix",
 		Tooltip = "Specifies the Unreal submix to route Atom sound output to. If unset, falls back to the 'Master Submix' as set in the 'Audio' category of Project Settings'."))
@@ -412,6 +416,12 @@ public:
 	/** Array of AudioBuses that are automatically initialized when the AudioEngine is initialized */
 	UPROPERTY(config, EditAnywhere, Category = "Atom|Sound Renderer")
 	TArray<FDefaultAtomAudioBusSettings> DefaultAudioBuses;
+
+	/** If enabled, buses are simple buses instead of using Atom Bus Endpoints (Atom Craft Mixer2). */
+	UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
+		DisplayName = "Use legacy Mixer for Atom Rack",
+		Tooltip = "If enabled, buses have no device endpoint. They behave in the plugin as simple buses with sends, like in Atom Craft's legacy mixer, instead of using AtomEndpoints (Atom Craft Mixer2)."))
+	bool bUseLegacyAtomRackMixer = false;
 
 	//~ Sound Management
 
@@ -527,6 +537,14 @@ private:
 
 private:
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Config)
+	int32 SettingsVersion = -1;
+#endif
+
 	UPROPERTY(config)
 	int32 MaxSoundPlaybackHandles_DEPRECATED = 0;
+
+	UPROPERTY(config)
+	bool bUseUnrealSoundRenderer_DEPRECATED = false;
 };

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -301,11 +301,11 @@ void UAtomWavePlayer::PlayInternal(const float StartTime, const float FadeInDura
 	PlayFadeInDuration = FadeInDuration;
 	PlayFadeVolumeLevel = FadeVolumeLevel;
 
-	auto WaveBank = Cast<UAtomWaveBank>(GetSoundBank());
+	//auto WaveBank = Cast<UAtomWaveBank>(GetSoundBank());
 
 	// Whether or not we managed to actually try to play the sound
 	//if (SoundAtomCue && SoundAtomCue->CueSheet && (World == nullptr || World->bAllowAudioPlayback))
-	if (WaveBank && (World == nullptr || World->bAllowAudioPlayback))
+	if (Sound && (World == nullptr || World->bAllowAudioPlayback))
 	{
 		// deferring if loading
 		//if (WaveBank->IsAsyncLoading())
@@ -314,12 +314,11 @@ void UAtomWavePlayer::PlayInternal(const float StartTime, const float FadeInDura
 		//	return;
 		//}
 
-		if (WaveInfo.WaveID < 0 || WaveInfo.WaveID >= WaveBank->GetNumWaves())
-		{
-			UE_LOG(LogCriWareCore, Error, TEXT("Cannot play wave %d from %s in %s."), WaveInfo.WaveID, *WaveBank->GetName(), *GetFullName());
-			return;
-		}
-
+		//if (WaveInfo.WaveID < 0 || WaveInfo.WaveID >= WaveBank->GetNumWaves())
+		//{
+		//	UE_LOG(LogCriWareCore, Error, TEXT("Cannot play wave %d from %s in %s."), WaveInfo.WaveID, *WaveBank->GetName(), *GetFullName());
+		//	return;
+		//}
 
 		// create the native player
 		// get the ACB handle
@@ -407,8 +406,7 @@ void UAtomWavePlayer::PlayInternal(const float StartTime, const float FadeInDura
 
 void UAtomWavePlayer::PlaybackCompleted(bool bFailedToStart)
 {
-	//const UWorld* MyWorld = GetWorld();
-	if (!bFailedToStart /*&& MyWorld != nullptr*/ && (OnWaveFinished.IsBound() || OnWaveFinishedNative.IsBound()))
+	if (!bFailedToStart && (OnWaveFinished.IsBound() || OnWaveFinishedNative.IsBound()))
 	{
 		//INC_DWORD_STAT(STAT_AudioFinishedDelegatesCalled);
 		//SCOPE_CYCLE_COUNTER(STAT_AudioFinishedDelegates);

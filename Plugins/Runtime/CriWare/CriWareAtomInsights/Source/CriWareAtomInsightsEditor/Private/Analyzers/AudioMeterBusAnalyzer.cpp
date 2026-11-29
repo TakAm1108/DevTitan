@@ -1,4 +1,4 @@
-﻿
+
 #include "AudioMeterBusAnalyzer.h"
 
 #include "Editor.h"
@@ -47,7 +47,7 @@ namespace Atom::Insights
 			return;
 		}
 
-		const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+		const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 		const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 
 		const FAtomRuntime* AtomRuntime = AtomRuntimeManager->GetAtomRuntimeRaw(AtomRuntimeID);
@@ -93,7 +93,7 @@ namespace Atom::Insights
 			return;
 		}
 
-		const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+		const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 		const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 
 		const FAtomRuntime* AtomRuntime = AtomRuntimeManager->GetAtomRuntimeRaw(AtomRuntimeID);

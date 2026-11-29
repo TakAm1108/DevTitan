@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -44,6 +44,7 @@
 #include "Atom/AtomSoundCue.h"
 #include "Atom/AtomAttenuation.h"
 #include "Atom/AtomConcurrency.h"
+#include "Atom/AtomSpatializationSettingsProxies.h"
 #include "Atom/AtomPluginUtilities.h"
 #include "Atom/Interfaces/IAtomActiveSoundUpdate.h"
 #include "Atom/Mixer/AtomMixerTrace.h"
@@ -55,6 +56,7 @@
 #include "Atom/Mixer/AtomMixerChannelMaps.h"
 #include "Atom/Modulation/AtomModulationSystem.h"
 #include "Atom/AtomDebug.h"
+#include "Atom/AtomTraceUtil.h"
 #include "Atom/Profiling/AtomMonitor.h"
 
 #if WITH_EDITOR
@@ -229,26 +231,54 @@ FAutoConsoleVariableRef CVarAtomDisableSubmixMutationLock(
 	ECVF_Default);
 
 #if ATOM_PROFILERTRACE_ENABLED
-	UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundStart)
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundStart)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EventLogName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundSuperClassName)
-	UE_TRACE_EVENT_END()
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+UE_TRACE_EVENT_END()
 
-	UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundStop)
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundIsAlivePing)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_END()
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+UE_TRACE_EVENT_END()
 
-	UE_TRACE_EVENT_BEGIN(CriWareAtom, VirtualLoopStopOrRealize)
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundStop)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EventLogName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, VirtualLoopStopOrRealize)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, SubmixAlivePing)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint32, SubmixID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(int32, NumChannels)
+	UE_TRACE_EVENT_FIELD(bool, IsMainSubmix)
+	UE_TRACE_EVENT_FIELD(bool, IsObjectBased)
+UE_TRACE_EVENT_END()
+
 #endif // ATOM_PROFILERTRACE_ENABLED
 
 namespace AtomRuntimeUtils
@@ -518,7 +548,6 @@ FAtomRuntime::FAtomRuntime(ICriWarePlatformAtom* InPlatformAtom)
 	, bAllowCenterChannel3DPanning(false)
 	, bSourceDataOverrideInterfaceEnabled(false)
 	, bManaRuntimeInterfaceEnabled(false)
-	, bAtomMixerInterfaceEnabled(false)
 	, CurrentTick(0)
 	, AtomClock(0.0)
 	, RuntimeDeltaTime(0.0f)
@@ -608,16 +637,16 @@ bool FAtomRuntime::Init(FAtomRuntimeId InRuntimeID)
 	{
 		RuntimePluginInterfaces.Add(RuntimePluginFactory->CreateNewRuntimePlugin(this));
 		UE_LOG(LogCriWareAtom, Display, TEXT("Atom Runtime Plugin: %s"), *(RuntimePluginFactory->GetDisplayName()));
-
-		if (RuntimePluginFactory->GetDisplayName() == FString(TEXT("CriWare Atom Mixer")))
-		{
-			bAtomMixerInterfaceEnabled = true;
-		}
 	}
 
 	UE_LOG(LogCriWareAtom, Log, TEXT("FAtomRuntime initialized."));
 
 	return true;
+}
+
+bool FAtomRuntime::AreAtomBusEndpointsEnabled()
+{
+	return !GetDefault<UCriWareCoreSettings>()->bUseLegacyAtomRackMixer;
 }
 
 void FAtomRuntime::OnRuntimeCreated(FAtomRuntimeId InRuntimeID)
@@ -631,6 +660,7 @@ void FAtomRuntime::OnRuntimeCreated(FAtomRuntimeId InRuntimeID)
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
 #if ATOM_PROFILERTRACE_ENABLED
 	FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FAtomRuntime::OnTraceStarted);
+	FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FAtomRuntime::OnTraceStopped);
 #endif
 #endif
 }
@@ -645,6 +675,7 @@ void FAtomRuntime::OnRuntimeDestroyed(FAtomRuntimeId InRuntimeID)
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
 #if ATOM_PROFILERTRACE_ENABLED
 	FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 #endif
 #endif
 }
@@ -774,7 +805,7 @@ void FAtomRuntime::UpdateReferencedSounds()
 
 void FAtomRuntime::Update(bool bGameTicking)
 {
-	LLM_SCOPE_CRIWARE(ELLMTagCriWare::AtomMisc)
+	LLM_SCOPE_CRIWARE(ELLMTagCriWare::AtomMisc);
 
 	if (IsInGameThread())
 	{
@@ -1056,6 +1087,10 @@ void FAtomRuntime::Flush(UWorld* WorldToFlush/*, bool bClearActivatedReverb*/)
 		FadeOut();
 	}
 
+#if ATOM_PROFILERTRACE_ENABLED
+	Atom::Trace::EventLog::SendEvent(RuntimeID, Atom::Trace::EventLog::ID::FlushAtomRuntimeRequested);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 	// Stop all Atom components attached to the scene
 	bool bFoundIgnoredComponent = false;
 	for (int32 Index = ActiveSounds.Num() - 1; Index >= 0; --Index)
@@ -1187,8 +1222,8 @@ void FAtomRuntime::InitializeAtomLibrary()
 	NumReservedSources = AtomSettings->NumReservedSoundSources;
 	UE_LOG(LogCriWareAtom, Display, TEXT("AtomRuntime MaxSources: %d NumReservedSources: %d"), MaxSources, NumReservedSources);
 
-	GlobalMinPitch = FMath::Max(0.4f, 0.0001f); // todo: -> min and pitch scales is easier to setup
-	GlobalMaxPitch = FMath::Max(Atom::GetFrequencyMultiplier(AtomSettings->MaxPitch * 0.01f), 0.0001f);
+	GlobalMinPitch = FMath::Max(0.4f, 0.0001f); // todo: -> min == 0.4f fixed -> add a mini pitch scale to setup
+	GlobalMaxPitch = FMath::Max(Atom::GetFrequencyMultiplier(FMath::Clamp(AtomSettings->MaxPitch, 0, 9600) * 0.01f), 0.0001f);
 
 	MonoChannelUpmixMethod = EAtomMonoChannelUpmixMethod::Linear; //AudioSettings->MonoChannelUpmixMethod;
 	PanningMethod = EAtomPanningMethod::Linear; //AudioSettings->PanningMethod;
@@ -1200,7 +1235,7 @@ void FAtomRuntime::InitializeAtomLibrary()
 	bUseMixerVoiceManagement = AtomSettings->bUseAutomaticVoiceManagement;
 
 	// global audio routing
-	bUseUnrealSoundRenderer = AtomSettings->bUseUnrealSoundRenderer;
+	bUseUnrealSoundRenderer = AtomSettings->AtomAudioRouting != EAtomAudioRouting::Disable;
 
 	auto& AtomAllocator = PlatformAtom->GetMemoryAllocator(ECriWareMemoryType::AtomMemory);
 	FCriWareApi::criAtom_SetUserMallocFunction(static_cast<CriAtomMallocFunc>(FCriWareAllocator_Native::AllocateMemory), &AtomAllocator);
@@ -1257,6 +1292,14 @@ void FAtomRuntime::InitializeAtomLibrary()
 	// initialize a pool of reusable AtomExPlayers for playbacks
 	InitSoundSources();
 
+	AtomClock = 0.0;
+	RuntimeDeltaTime = 0.0f;
+	LastUpdateTime = FPlatformTime::Seconds();
+
+#if ATOM_PROFILERTRACE_ENABLED
+	SubmixesAlivePingTimeSec = 0.0;
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 	// Make sure the Listeners array has at least one entry, so we don't have to check for Listeners.Num() == 0 all the time
 	Listeners.Add(FAtomListener(this));
 	ListenerProxies.AddDefaulted();
@@ -1297,13 +1340,30 @@ void FAtomRuntime::InitializeAtomLibrary()
 		}
 	}*/
 
+#if ATOM_PROFILERTRACE_ENABLED
+	RegisterSubmixEnvelopeFollowerCVars();
+	RegisterSubmixLevelMeterCVars();
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 #if ENABLE_ATOM_MONITOR
-	// auto starts the monitor if bUseInGamePreview is checked
+	// auto starts the monitor if bUseInGamePreview is checked 
+	// Note: Monitor can be started/stopped manually at any time from the Monitor Log window.
 	if (AtomSettings->bUseInGamePreview)
 	{
 		if (auto Manager = FAtomRuntime::GetAtomRuntimeManager())
 		{
+			// enable profiler functionalities
+			Manager->GetAtomMonitor().SetEnableProfiler(true);
+			
 			Manager->GetAtomMonitor().Start(RuntimeID);
+		}
+	}
+	else
+	{
+		if (auto Manager = FAtomRuntime::GetAtomRuntimeManager())
+		{
+			// reset profiler functionalities
+			Manager->GetAtomMonitor().SetEnableProfiler(false);
 		}
 	}
 #endif
@@ -1319,6 +1379,11 @@ void FAtomRuntime::FinalizeAtomLibrary()
 		Manager->GetAtomMonitor().Stop();
 	}
 #endif
+
+#if ATOM_PROFILERTRACE_ENABLED
+	UnregisterSubmixEnvelopeFollowerCVars();
+	UnregisterSubmixLevelMeterCVars();
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 	// Plugins
 	if (ManaRuntimeInterface.IsValid())
@@ -1363,7 +1428,6 @@ void FAtomRuntime::FinalizeAtomLibrary()
 	Sources.Reset();
 	FreeSources.Reset();
 	ToRemoveSources.Reset();
-	Listeners.Reset();
 	PlaybackInstanceSourceMap.Reset();
 	SoundClassPlayerGroups.Reset();
 
@@ -1378,6 +1442,13 @@ void FAtomRuntime::FinalizeAtomLibrary()
 			Resource->Unload();
 		});
 	}
+
+	// flush remaining active sounds.
+	Flush(nullptr);
+	FlushAudioRenderingCommands(true);
+
+	// reset flushed listener.
+	Listeners.Reset();
 
 	// Reset existing submixes if they exist
 	MainSubmixInstance.Reset();
@@ -1478,7 +1549,7 @@ void FAtomRuntime::CreateAtomVoicePool(const FAtomVoicesSettings& VoiceSettings,
 			criAtomExVoicePool_SetDefaultConfigForStandardVoicePool(&VoicePoolConfig);
 			VoicePoolConfig.identifier = GAtomMixerDefaultVoicePoolIdentifier;
 			VoicePoolConfig.num_voices = VoiceSettings.NumVoices > 0 ? FMath::Clamp(VoiceSettings.NumVoices, CRIATOMEX_MIN_VOICES_PER_POOL, CRIATOMEX_MAX_VOICES_PER_POOL) : VoicePoolConfig.num_voices;
-			VoicePoolConfig.player_config.max_channels = VoiceSettings.NumChannels > 0 ? FMath::Clamp(VoiceSettings.NumChannels, ATOM_MIN_DSP_CHANNELS, ATOM_MAX_DSP_CHANNELS) : VoicePoolConfig.player_config.max_channels;
+			VoicePoolConfig.player_config.max_channels = VoiceSettings.NumChannels > 0 ? FMath::Clamp(VoiceSettings.NumChannels, ATOM_MIN_DSP_CHANNELS, 64) : VoicePoolConfig.player_config.max_channels;
 			VoicePoolConfig.player_config.max_sampling_rate = VoiceSettings.SamplingRate > 0 ? FMath::Clamp(VoiceSettings.SamplingRate, ATOM_MIN_DSP_SAMPLING_RATE, ATOM_MAX_DSP_SAMPLING_RATE) : VoicePoolConfig.player_config.max_sampling_rate;
 			VoicePoolConfig.player_config.streaming_flag = bIsStreaming ? CRI_TRUE : CRI_FALSE;
 			VoicePoolConfig.is_streaming_only = bIsStreamingOnly ? CRI_TRUE : CRI_FALSE;
@@ -1719,17 +1790,27 @@ bool FAtomRuntime::LoadAtomRack(const UAtomRackBase& InAtomRack)
 
 		// load & register soundfield
 		FAtomSoundfieldRackInitParams SoundfieldInitParams = {};
+		TUniquePtr<IAtomSoundfieldEncodingSettingsProxy> EncodingSettingsProxy;
 		SoundfieldInitParams.EndpointSettings = InitParams.EndpointSettings;
 
 		if (const UAtomSoundfieldRack* Rack = Cast<const UAtomSoundfieldRack>(&InAtomRack))
 		{
 			const auto SoundfieldRendererType = Rack->GetRackType();
 
+			if (const auto& EncodingSettings = Rack->EncodingSettings)
+			{
+				EncodingSettingsProxy = EncodingSettings->GetProxy();
+				if (EncodingSettingsProxy)
+				{
+					SoundfieldInitParams.EncodingSettings = EncodingSettingsProxy.Get();
+				}
+			}
+
 			SoundfieldInitParams.SoundfieldRendererType = SoundfieldRendererType;
-			SoundfieldInitParams.RendererType = GetPlatformSoundfieldAtomExSoundRendererType(SoundfieldRendererType);
+			SoundfieldInitParams.RendererType = GetPlatformSoundfieldAtomExSoundRendererType(SoundfieldRendererType, EncodingSettingsProxy.Get());
 			SoundfieldInitParams.SamplingRate = CRIATOM_DEFAULT_OUTPUT_SAMPLING_RATE;
-			SoundfieldInitParams.NumChannels = GetPlatformSoundfieldRendererNumChannels(SoundfieldRendererType);
-			SoundfieldInitParams.SpeakerMapping = GetPlatformSoundfieldRendererSpeakerMapping(SoundfieldRendererType);
+			SoundfieldInitParams.NumChannels = GetPlatformSoundfieldRendererNumChannels(SoundfieldRendererType, EncodingSettingsProxy.Get());
+			SoundfieldInitParams.SpeakerMapping = GetPlatformSoundfieldRendererSpeakerMapping(SoundfieldRendererType, EncodingSettingsProxy.Get());
 
 			// if inherit number of channels from master rack if needed.
 			if (SoundfieldInitParams.NumChannels < 0)
@@ -1784,8 +1865,8 @@ FCriAtomExAsrRackId FAtomRuntime::LoadGenericAtomSoundfieldRack(const FAtomSound
 	asr_rack_config.output_sampling_rate = InitParams.SamplingRate;
 	//asr_rack_config.output_rack_id = N/A;
 	
-	// (experimental) since we are limited to 16ch, we always redirect to master rack sounds that cannot use the Object audio rack.
-	const int MasterRackID = 0;  // todo: user assignable
+	// fallback voices to master rack, in case all voices are used in the object rack. (Speaker Mapping Object: 16, 32, 64 or 128). 
+	const int MasterRackID = 0;
 	CriAtomExAsrRackSpatialObjectConfig ObjectConfig;
 	if (InitParams.RendererType == CRIATOM_SOUND_RENDERER_OBJECT)
 	{
@@ -1817,7 +1898,7 @@ bool FAtomRuntime::LoadAtomRackBusSettings(const UAtomRack* Rack)
 			else // only re-init and update that is needed
 			{
 				// update buses if something have changed in DSP bus settings. 
-				MasterRack->UpdateBuses();
+				MasterRack->UpdateBuses(true);
 				
 				// Register missing buses with a mixer submix (no-reinit)
 				for (const UAtomBus* InBus : Rack->Buses)
@@ -1903,11 +1984,13 @@ bool FAtomRuntime::RegisterAtomRack(const UAtomRackBase* InAtomRack)
 		UE_LOG(LogCriWareAtom, Display, TEXT("AtomRack %s was already registered as the master rack."), *InAtomRack->GetFullName());
 	}
 
-	FScopeLock Lock(&AsrRacksCS);
-	if (AsrRacks.Contains(InAtomRack))
 	{
-		// already registered
-		return true;
+		FScopeLock Lock(&AsrRacksCS);
+		if (AsrRacks.Contains(InAtomRack))
+		{
+			// already registered
+			return true;
+		}
 	}
 
 	bool bResult = LoadAtomRack(*InAtomRack);
@@ -1924,13 +2007,15 @@ bool FAtomRuntime::UnregisterAtomRack(const UAtomRackBase* InAtomRack)
 
 	bool bResult = false;
 
-	FScopeLock Lock(&AsrRacksCS);
-
-	// Find and remove native rack associated with this AtomRack
-	if (AsrRacks.Find(InAtomRack))
 	{
-		AsrRacks.Remove(InAtomRack);
-		bResult = true;
+		FScopeLock Lock(&AsrRacksCS);
+
+		// Find and remove native rack associated with this AtomRack
+		if (AsrRacks.Find(InAtomRack))
+		{
+			AsrRacks.Remove(InAtomRack);
+			bResult = true;
+		}
 	}
 
 	// Remove all submixes from mixer.
@@ -1977,7 +2062,13 @@ int32 FAtomRuntime::GetRackNumOutputChannels(UAtomRackBase* InRack) const
 	}
 	else if (UAtomSoundfieldRack* SoundfieldRack = Cast<UAtomSoundfieldRack>(InRack))
 	{
-		const int32 Result = FAtomRuntime::GetSoundfieldAtomExSoundRendererNumChannels(SoundfieldRack->SoundfieldRendererType);
+		TUniquePtr<IAtomSoundfieldEncodingSettingsProxy> EncodingSettingsProxy;
+		if (const auto& EncodingSettings = SoundfieldRack->EncodingSettings)
+		{
+			EncodingSettingsProxy = EncodingSettings->GetProxy();
+		}
+
+		const int32 Result = FAtomRuntime::GetSoundfieldAtomExSoundRendererNumChannels(SoundfieldRack->SoundfieldRendererType, EncodingSettingsProxy.Get());
 		return Result <= INDEX_NONE ? GetRuntimeNumOutputChannels() : Result;
 	}
 	else
@@ -1991,10 +2082,15 @@ void FAtomRuntime::IterateOverRacks(TFunctionRef<void(const UAtomRackBase* Rack)
 {
 	Func(MasterRack);
 
-	FScopeLock Lock(&AsrRacksCS);
-	for (auto& Pair : AsrRacks)
+	TSet<const UAtomRackBase*> TempAsrRacks;
+	{
+		FScopeLock Lock(&AsrRacksCS);
+		AsrRacks.GetKeys(TempAsrRacks);
+	}
+
+	for (auto& Rack : TempAsrRacks)
 	{ 
-		Func(Pair.Key);
+		Func(Rack);
 	}
 }
 
@@ -2103,7 +2199,7 @@ void FAtomRuntime::InitSpatializationRack()
 	}
 	else
 	{
-		if (IsAtomMixerPluginEnabled())
+		if (AreAtomBusEndpointsEnabled())
 		{
 			UE_LOG(LogCriWareAtom, Display, TEXT("Load Rack from Bus': Using asset '%s'."), *Settings->SpatializationRack.GetAssetPathString());
 			if (UAtomBus* AtomBus = Cast<UAtomBus>(Settings->SpatializationRack.TryLoad()))
@@ -2179,8 +2275,7 @@ void FAtomRuntime::LoadMasterRack(const FSoftObjectPath& InObjectPath)
 
 		FSoftObjectPath ObjectPath = FString::Printf(TEXT("%s/%s.%s"), *CriWareRackDir, *DefaultName, *DefaultName);
 		NewRack = Cast<UAtomRack>(ObjectPath.TryLoad());
-		UE_LOG(LogCriWareAtom, Display, TEXT("Rack unset or invalid in 'CriWare Settings': Using plugin asset '%s'"),
-			*DefaultName,
+		UE_LOG(LogCriWareAtom, Display, TEXT("Rack unset or invalid in 'CriWare Settings': Using plugin asset '%ls'"),
 			*ObjectPath.GetAssetPathString());
 	}
 
@@ -2537,6 +2632,89 @@ FString FAtomRuntime::GetRackSnapshotName(const UAtomRack* InRack) const
 	}
 
 	return FString();
+}
+
+bool FAtomRuntime::SetRackAisacControlValue(const UAtomRack* InRack, const FAtomAisacControl& AisacControl, float Value)
+{
+	if (!bIsAtomLibraryInitialized)
+	{
+		return false;
+	}
+
+	if (InRack)
+	{
+		// Get Atom rack id
+		int RackId = GetAsrRackId(InRack);
+		if (RackId == INDEX_NONE)
+		{
+			UE_LOG(LogCriWareAtom, Error, TEXT("Failed to set AISAC control value to rack '%s' that is not registered to Atom."), *InRack->GetFullName());
+			return false;
+		}
+
+		// Get AISAC control id or name and set value to Atom
+		bool Result = false;
+		CriFloat32 AsiacValue = Value;
+		if (AisacControl.ID >= 0)
+		{
+			const CriAtomExAisacControlId ID = AisacControl.ID;
+			Result = (FCriWareApi::criAtomExAsrRack_SetAisacControlById(RackId, ID, Value) == CRI_TRUE);
+		}
+		else if (!AisacControl.Name.IsNone())
+		{
+			Result = (FCriWareApi::criAtomExAsrRack_SetAisacControlByName(RackId, TCHAR_TO_UTF8(*AisacControl.Name.ToString()), Value) == CRI_TRUE);
+		}
+
+		if (!Result)
+		{
+			UE_LOG(LogCriWareAtom, Error, TEXT("Failed to set AISAC control value to rack '%s' with invalid control name or id."), *InRack->GetFullName());
+			return false;
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
+float FAtomRuntime::GetRackAisacControlValue(const UAtomRack* InRack, const FAtomAisacControl& AisacControl) const
+{
+	if (!bIsAtomLibraryInitialized)
+	{
+		return 0.f;
+	}
+
+	if (InRack)
+	{
+		// Get Atom rack id
+		int RackId = GetAsrRackId(InRack);
+		if (RackId == INDEX_NONE)
+		{
+			UE_LOG(LogCriWareAtom, Error, TEXT("Failed to get AISAC control value from rack '%s' that is not registered to Atom."), *InRack->GetFullName());
+			return 0.f;
+		}
+		// Get AISAC control id or name and get value from Atom
+		CriFloat32 Value = 0.f;
+		bool Result = false;
+		if (AisacControl.ID >= 0)
+		{
+			const CriAtomExAisacControlId ID = AisacControl.ID;
+			Result = (FCriWareApi::criAtomExAsrRack_GetAisacControlById(RackId, ID, &Value) == CRI_TRUE);
+		}
+		else if (!AisacControl.Name.IsNone())
+		{
+			Result = (FCriWareApi::criAtomExAsrRack_GetAisacControlByName(RackId, TCHAR_TO_UTF8(*AisacControl.Name.ToString()), &Value) == CRI_TRUE);
+		}
+
+		if (!Result)
+		{
+			UE_LOG(LogCriWareAtom, Error, TEXT("Failed to get AISAC control value from rack '%s' with invalid control name or id."), *InRack->GetFullName());
+			return 0.f;
+		}
+
+		return (float)Value;
+	}
+
+	return 0.f;
 }
 
 bool FAtomRuntime::SetBusVolume(const UAtomBus* InBus, float InBusVolume)
@@ -3388,6 +3566,7 @@ bool FAtomRuntime::SetSubmixEndpoint(const UAtomBus* InBus, const UAtomEndpointB
 		if (Endpoint)
 		{
 			TUniquePtr<IAtomEndpointSettingsProxy> SettingsProxy;
+			TUniquePtr<IAtomSoundfieldEncodingSettingsProxy> EncodingSettingsProxy;
 			FAtomBusOutputParams OutputParams = {};
 
 			if (Endpoint->IsA<UAtomEndpoint>())
@@ -3402,18 +3581,26 @@ bool FAtomRuntime::SetSubmixEndpoint(const UAtomBus* InBus, const UAtomEndpointB
 						OutputParams.EndpointSettings = SettingsProxy.Get();
 					}
 
-					// Not supported yet
-					//OutputParams.BusOutputType = GetAtomExDspBusOutputType(ChannelBasedEndpoint->SoundRendererType);
+					// Not supported yet 
+					OutputParams.BusOutputType = GetPlatformAtomExDspBusOutputType(ChannelBasedEndpoint->SoundRendererType);
 					OutputParams.SpeakerMapping = GetPlatformSoundRendererSpeakerMapping(ChannelBasedEndpoint->SpeakerChannelMap);
 				}
 			}
 			else if (Endpoint->IsA<UAtomSoundfieldEndpoint>())
 			{
 				auto SoundfieldEndpoint = Cast<UAtomSoundfieldEndpoint>(Endpoint);
+				if (auto EncodingSettings = SoundfieldEndpoint->EncodingSettings)
+				{
+					EncodingSettingsProxy = EncodingSettings->GetProxy();
+					if (EncodingSettingsProxy)
+					{
+						OutputParams.EncodingSettings = EncodingSettingsProxy.Get();
+					}
+				}	
 
 				// Not supported yet
-				//OutputParams.BusOutputType = GetAtomExDspBusOutputType(SoundfieldEndpoint->SoundfieldRendererType);
-				OutputParams.SpeakerMapping = GetPlatformSoundfieldRendererSpeakerMapping(SoundfieldEndpoint->SoundfieldRendererType);
+				OutputParams.BusOutputType = GetPlatformSoundfieldAtomExDspBusOutputType(SoundfieldEndpoint->SoundfieldRendererType, EncodingSettingsProxy.Get());
+				OutputParams.SpeakerMapping = GetPlatformSoundfieldRendererSpeakerMapping(SoundfieldEndpoint->SoundfieldRendererType, EncodingSettingsProxy.Get());
 			}
 
 			return SetPlatformAtomDSPBusOutput(RackId, BusName, OutputParams);
@@ -3528,6 +3715,13 @@ void FAtomRuntime::SetSubmixDryLevel(UAtomBus* InAtomBus, float InDryLevel)
 	{
 		MixerSubmixPtr->SetDryLevel(InDryLevel);
 	}
+}
+
+UAtomBus& FAtomRuntime::GetMainSubmixObject() const
+{
+	UAtomBus* MainSubmix = MasterRack->MasterBus;
+	check(MainSubmix);
+	return *MainSubmix;
 }
 
 Atom::FMixerSubmixWeakPtr FAtomRuntime::GetMainSubmix() const
@@ -4829,11 +5023,11 @@ void FAtomRuntime::GetMaxDistanceAndFocusFactor(UAtomSoundBase* Sound, const UWo
 		SoundTransform.SetTranslation(Location);
 
 		OutMaxDistance = AttenuationSettingsToApply->GetMaxDimension();
-		/*if (AttenuationSettingsToApply->AttenuationShape == EAttenuationShape::Box)
+		if (AttenuationSettingsToApply->AttenuationShape == EAtomAttenuationShape::Box)
 		{
 			static const float Sqrt2 = 1.4142135f;
 			OutMaxDistance *= Sqrt2;
-		}*/
+		}
 
 		if (AttenuationSettingsToApply->bSpatialize && AttenuationSettingsToApply->bEnableListenerFocus)
 		{
@@ -5567,10 +5761,10 @@ void FAtomRuntime::VirtualizeInactiveLoops()
 {
 	// Check if virtual loop system is enabled and don't push to virtual if disabled.
 	// DISABLED todo -> virtaul resart mode by Engine
-	if (false) // !FAtomVirtualLoop::IsEnabled())
+	/*if (false) // !FAtomVirtualLoop::IsEnabled())
 	{
 		return;
-	}
+	}*/
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAtomDevice_VirtualizeLoops);
 
@@ -5810,7 +6004,7 @@ UAtomComponent* FAtomRuntime::CreateComponent(UAtomSoundBase* Sound, const FCrea
 	return AtomComponent;
 }
 
-void FAtomRuntime::PlaySoundAtLocation(UAtomSoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, UAtomAttenuation* AttenuationSettings, UAtomConcurrency* Concurrency, const TArray<FAtomAisacParameter>* Params, const AActor* OwningActor)
+void FAtomRuntime::PlaySoundAtLocation(UAtomSoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, UAtomAttenuation* AttenuationSettings, UAtomConcurrency* Concurrency, TArray<FAtomAisacParameter>&& Params, const AActor* OwningActor)
 {
 	check(IsInGameThread());
 
@@ -5834,8 +6028,8 @@ void FAtomRuntime::PlaySoundAtLocation(UAtomSoundBase* Sound, UWorld* World, flo
 	if (Sound->IsLooping() || Sound->IsPlayWhenSilent() || SoundIsAudible(Sound, World, Location, AttenuationSettingsToApply, MaxDistance, FocusFactor))
 	{
 		const bool bIsInGameWorld = World->IsGameWorld();
-
-		FAtomActiveSound NewActiveSound;
+		TSharedRef<FAtomActiveSound> NewSharedActiveSound = MakeShared<FAtomActiveSound>();
+		FAtomActiveSound& NewActiveSound = NewSharedActiveSound.Get();
 		NewActiveSound.SetWorld(World);
 		NewActiveSound.SetSound(Sound);
 		NewActiveSound.SetVolume(VolumeMultiplier);
@@ -5872,13 +6066,32 @@ void FAtomRuntime::PlaySoundAtLocation(UAtomSoundBase* Sound, UWorld* World, flo
 			NotifySubsystemsSetOwner(NewActiveSound, OwningActor);
 		}
 
-		AddNewActiveSound(NewActiveSound, Params);
+#if ATOM_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Atom::Trace::EventLog::ID::PlayRequestSoundAtLocation;
+#else
+		const FString* EventLogID = nullptr;
+#endif // ATOM_PROFILERTRACE_ENABLED
+
+		AddNewActiveSound(MoveTemp(NewSharedActiveSound), MoveTemp(Params), EventLogID);
 	}
 	else
 	{
 		// Don't play a sound for short sounds that start out of range of any listener
 		UE_LOG(LogCriWareAtom, Log, TEXT("Sound not played for out of range AtomSound %s"), *Sound->GetName());
 	}
+}
+
+void FAtomRuntime::PlaySoundAtLocation(UAtomSoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, UAtomAttenuation* AttenuationSettings, UAtomConcurrency* Concurrency, const TArray<FAtomAisacParameter>* Params, const AActor* OwningActor)
+{
+	check(IsInGameThread());
+
+	TArray<FAtomAisacParameter> ParamsCopy;
+	if (Params)
+	{
+		ParamsCopy.Append(*Params);
+	}
+
+	PlaySoundAtLocation(Sound, World, VolumeMultiplier, PitchMultiplier, StartTime, Location, Rotation, AttenuationSettings, Concurrency, MoveTemp(ParamsCopy), OwningActor);
 }
 
 FAtomSource* FAtomRuntime::GetSoundSource(const FAtomPlaybackInstance* InPlaybackInstance) const
@@ -5931,30 +6144,47 @@ CriAtomExPlayerHn FAtomRuntime::GetExPlayerHandle(const FAtomPlaybackInstance* I
 	return nullptr; // Invalid handle
 }
 
-void FAtomRuntime::AddNewActiveSound(const FAtomActiveSound& ActiveSound, const TArray<FAtomAisacParameter>* InDefaultParams)
+void FAtomRuntime::AddNewActiveSound(const FAtomActiveSound& ActiveSound, const TArray<FAtomAisacParameter>* InDefaultParams, const FString* EventLogID)
 {
 	TArray<FAtomAisacParameter> Params;
 	if (InDefaultParams)
 	{
 		Params.Append(*InDefaultParams);
 	}
+	//Previously the copy was done in AddNewActiveSoundInternal when creating the Lamba function. 
+	TSharedRef<FAtomActiveSound> NewUniqueActiveSound = MakeShared<FAtomActiveSound>(ActiveSound);
 
-	AddNewActiveSound(ActiveSound, MoveTemp(Params));
+	AddNewActiveSound(NewUniqueActiveSound, MoveTemp(Params), EventLogID);
 }
 
-void FAtomRuntime::AddNewActiveSound(const FAtomActiveSound& ActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams)
+void FAtomRuntime::AddNewActiveSound(TSharedRef<FAtomActiveSound> ActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams, const FString* EventLogID)
 {
 #if ATOM_TRACE_ACTIVESOUND
 	UE_LOG(LogCriWareAtomDebug, Display, TEXT("AddNewActiveSound"));
 #endif
 
-	if (UAtomSoundBase* Sound = ActiveSound.GetSound())
+#if ATOM_PROFILERTRACE_ENABLED
+	if (EventLogID)
+	{
+		Atom::Trace::EventLog::SendActiveSoundEvent(ActiveSound.Get(), *EventLogID);
+	}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
+	if (UAtomSoundBase* Sound = ActiveSound.Get().GetSound())
 	{
 		//Sound->InitResources();
-		//Sound->InitParameters(InDefaultParams, "NewSoundRequest");
 	}
 
 	AddNewActiveSoundInternal(ActiveSound, MoveTemp(InDefaultParams));
+
+}
+
+void FAtomRuntime::AddNewActiveSound(const FAtomActiveSound& NewActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams)
+{
+	//Previously the copy was done in AddNewActiveSoundInternal when creating the Lamba function. 
+	TSharedRef<FAtomActiveSound> NewUniqueActiveSound = MakeShared<FAtomActiveSound>(NewActiveSound);
+
+	AddNewActiveSound(NewUniqueActiveSound, MoveTemp(InDefaultParams));
 }
 
 void FAtomRuntime::RetriggerVirtualLoop(FAtomVirtualLoop& VirtualLoopToRetrigger)
@@ -6063,6 +6293,10 @@ void FAtomRuntime::AddVirtualLoopInternal(const FAtomVirtualLoop& InVirtualLoop)
 
 	VirtualLoops.Add(&ActiveSound, MoveTemp(VirtualLoop));
 
+#if ATOM_PROFILERTRACE_ENABLED
+	Atom::Trace::EventLog::SendActiveSoundEvent(ActiveSound, Atom::Trace::EventLog::ID::SoundVirtualized);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 	NotifySubsystemsVirtualizedSoundCreated(ActiveSound);
 }
 
@@ -6106,6 +6340,25 @@ bool FAtomRuntime::RemoveVirtualLoop(FAtomActiveSound& InActiveSound)
 	return false;
 }
 
+void FAtomRuntime::AddNewActiveSoundInternal(TSharedRef<FAtomActiveSound> NewActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams, FAtomVirtualLoop* InVirtualLoopToRetrigger)
+{
+	if (!IsInAtomThread())
+	{
+		DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.AddNewActiveSound"), STAT_AtomAddNewActiveSound, STATGROUP_AtomThreadCommands);
+
+		checkf(nullptr == InVirtualLoopToRetrigger, TEXT("Virtual loops can only be retrigger from the Atom thread"));
+
+		FAtomThread::RunCommandOnAtomThread([AtomRuntime = this, NewActiveSound = MoveTemp(NewActiveSound), DefaultParams = MoveTemp(InDefaultParams)]() mutable
+		{
+			AtomRuntime->AddNewActiveSoundInternal(NewActiveSound, MoveTemp(DefaultParams));
+		}, GET_STATID(STAT_AtomAddNewActiveSound));
+
+		return;
+	}
+
+	AddNewActiveSoundInternal(NewActiveSound.Get(), MoveTemp(InDefaultParams), InVirtualLoopToRetrigger);
+}
+
 void FAtomRuntime::AddNewActiveSoundInternal(const FAtomActiveSound& InNewActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams, FAtomVirtualLoop* InVirtualLoopToRetrigger)
 {
 	LLM_SCOPE_CRIWARE(ELLMTagCriWare::AtomMixer);
@@ -6126,8 +6379,38 @@ void FAtomRuntime::AddNewActiveSoundInternal(const FAtomActiveSound& InNewActive
 	if (Sound == nullptr || !Sound->IsPlayable())
 	{
 		ReportSoundFailedToStart(InNewActiveSound.AtomComponentID, InVirtualLoopToRetrigger);
+
+#if ATOM_PROFILERTRACE_ENABLED
+		Atom::Trace::EventLog::SendActiveSoundEvent(InNewActiveSound, Atom::Trace::EventLog::ID::PlayFailedNotPlayable);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		return;
 	}
+
+	// Cull one-shot active sounds if we've reached our max limit of one shot active sounds before we attempt to evaluate concurrency
+	// Check for debug sound name
+#if !UE_BUILD_SHIPPING
+	if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
+	{
+		FString DebugSound;
+		if (AtomRuntimeManager->GetDebugger().GetAtomDebugSound(DebugSound))
+		{
+			// Reject the new sound if it doesn't have the debug sound name substring
+			FString SoundName;
+			InNewActiveSound.Sound->GetName(SoundName);
+			if (!SoundName.Contains(DebugSound))
+			{
+				ReportSoundFailedToStart(InNewActiveSound.AtomComponentID, InVirtualLoopToRetrigger);
+
+#if ATOM_PROFILERTRACE_ENABLED
+				Atom::Trace::EventLog::SendActiveSoundEvent(InNewActiveSound, Atom::Trace::EventLog::ID::PlayFailedDebugFiltered);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
+				return;
+			}
+		}
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	// TODO: IMPORTANT: unfortunaly, i want to check if i can play the sound early...  
 	// but internal atom will evaluate virtualization when sound is played 
@@ -6146,6 +6429,10 @@ void FAtomRuntime::AddNewActiveSoundInternal(const FAtomActiveSound& InNewActive
 		if (NumSourcesInFlight >= GetMaxSources())
 		{
 			ReportSoundFailedToStart(InNewActiveSound.AtomComponentID, InVirtualLoopToRetrigger);
+
+#if ATOM_PROFILERTRACE_ENABLED
+			Atom::Trace::EventLog::SendActiveSoundEvent(InNewActiveSound, Atom::Trace::EventLog::ID::PlayFailedConcurrency);
+#endif // ATOM_PROFILERTRACE_ENABLED
 			return;
 		}
 	}
@@ -6163,6 +6450,11 @@ void FAtomRuntime::AddNewActiveSoundInternal(const FAtomActiveSound& InNewActive
 	if (!NewActiveSound)
 	{
 		ReportSoundFailedToStart(InNewActiveSound.AtomComponentID, InVirtualLoopToRetrigger);
+
+#if ATOM_PROFILERTRACE_ENABLED
+		Atom::Trace::EventLog::SendActiveSoundEvent(InNewActiveSound, Atom::Trace::EventLog::ID::PlayFailedConcurrency);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		return;
 	}
 
@@ -6216,6 +6508,10 @@ void FAtomRuntime::AddNewActiveSoundInternal(const FAtomActiveSound& InNewActive
 	{
 		FAtomActiveSound& VirtualActiveSound = InVirtualLoopToRetrigger->GetActiveSound();
 		AddSoundToStop(&VirtualActiveSound);
+
+#if ATOM_PROFILERTRACE_ENABLED
+		Atom::Trace::EventLog::SendActiveSoundEvent(VirtualActiveSound, Atom::Trace::EventLog::ID::SoundRealized);
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 		// Clear must be called after AddSoundToStop to ensure AtomComponent is properly removed from AudioComponentIDToActiveSoundMap
 		VirtualActiveSound.ClearAtomComponent();
@@ -6283,28 +6579,51 @@ void FAtomRuntime::InitSoundParams(FAtomActiveSound& InOutActiveSound, TArray<FA
 void FAtomRuntime::SendSoundStartedTraceMessage(const FAtomActiveSound& InActiveSound) const
 {
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
-	TObjectPtr<UAtomSoundBase> SoundBasePtr = InActiveSound.GetSound();
 
-	if (bChannelEnabled && SoundBasePtr)
+	if (bChannelEnabled)
 	{
-		TObjectPtr<UObject> SoundObjectPtr = FSoftObjectPath(InActiveSound.GetSound()->GetPathName()).ResolveObject();
+		const TObjectPtr<UObject> SoundObjectPtr = Atom::Trace::Util::GetSoundObjectPointer(InActiveSound);
 		if (SoundObjectPtr == nullptr)
 		{
 			return;
 		}
 
-		const FString SoundClassName = SoundObjectPtr->GetClass()->GetName();
-
-		const TObjectPtr<UClass> SoundSuperClass = SoundObjectPtr->GetClass()->GetSuperClass();
-		const FString SuperClassName = SoundSuperClass ? SoundSuperClass->GetName() : FString();
+		const FString OwnerActorLabel = Atom::Trace::Util::GetOwnerActorLabel(InActiveSound);
 
 		UE_TRACE_LOG(CriWareAtom, SoundStart, AtomMixerChannel)
 			<< SoundStart.RuntimeID(InActiveSound.AtomRuntime->GetAtomRuntimeID())
 			<< SoundStart.Timestamp(FPlatformTime::Cycles64())
 			<< SoundStart.PlayOrder(InActiveSound.PlayOrder)
-			<< SoundStart.Name(*SoundObjectPtr->GetPathName())
-			<< SoundStart.SoundClassName(*SoundClassName)
-			<< SoundStart.SoundSuperClassName(*SuperClassName);
+			<< SoundStart.AssetPath(*SoundObjectPtr->GetPathName())
+			<< SoundStart.EventLogName(*Atom::Trace::EventLog::ID::SoundStart)
+			<< SoundStart.SoundClassName(*Atom::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
+			<< SoundStart.ActorLabel(*Atom::Trace::Util::GetOwnerActorLabel(InActiveSound))
+			<< SoundStart.ActorIconName(*Atom::Trace::Util::GetOwnerActorIconName(InActiveSound).ToString());
+	}
+}
+
+void FAtomRuntime::SendSoundIsAlivePingTraceMessage(const FAtomActiveSound& InActiveSound) const
+{
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
+
+	if (bChannelEnabled)
+	{
+		const TObjectPtr<UObject> SoundObjectPtr = Atom::Trace::Util::GetSoundObjectPointer(InActiveSound);
+		if (SoundObjectPtr == nullptr)
+		{
+			return;
+		}
+
+		const FString SoundBaseAssetName = Atom::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass());
+		const FString OwnerActorLabel = Atom::Trace::Util::GetOwnerActorLabel(InActiveSound);
+
+		UE_TRACE_LOG(CriWareAtom, SoundIsAlivePing, AtomMixerChannel)
+			<< SoundIsAlivePing.RuntimeID(InActiveSound.AtomRuntime->GetAtomRuntimeID())
+			<< SoundIsAlivePing.Timestamp(FPlatformTime::Cycles64())
+			<< SoundIsAlivePing.PlayOrder(InActiveSound.PlayOrder)
+			<< SoundIsAlivePing.AssetPath(*SoundObjectPtr->GetPathName())
+			<< SoundIsAlivePing.SoundClassName(*SoundBaseAssetName)
+			<< SoundIsAlivePing.ActorLabel(*OwnerActorLabel);
 	}
 }
 
@@ -6325,9 +6644,291 @@ void FAtomRuntime::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, co
 	{
 		VirtualLoop.OnTraceStarted();
 	}
+
+	SendSubmixesAlivePing();
+
+	if (UAtomRackBase* MasterRackBase = GetMasterRack())
+	{
+		StartLoudnessMeterMeasuring(MasterRackBase, FAtomLoudnessMeterSettings{});
+		StartTruePeakMeterMeasuring(MasterRackBase, FAtomTruePeakMeterSettings{});
+	}
+}
+
+void FAtomRuntime::OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+{
+	if (UAtomRackBase* MasterRackBase = GetMasterRack())
+	{
+		StopLoudnessMeterMeasuring(MasterRackBase);
+		StopTruePeakMeterMeasuring(MasterRackBase);
+	}
 }
 #endif
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+void FAtomRuntime::SendSubmixesAlivePing()
+{
+	using namespace Atom;
+
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomChannel);
+	if (bChannelEnabled)
+	{
+		auto TraceSubmixLoadedMessage = [this](const FMixerSubmixPtr& InSubmix)
+		{
+			UE_TRACE_LOG(CriWareAtom, SubmixAlivePing, AtomChannel)
+				<< SubmixAlivePing.RuntimeID(RuntimeID)
+				<< SubmixAlivePing.SubmixID(GetTypeHash(InSubmix->GetPathName()))
+				<< SubmixAlivePing.Timestamp(FPlatformTime::Cycles64())
+				<< SubmixAlivePing.Name(*InSubmix->GetPathName())
+				<< SubmixAlivePing.NumChannels(InSubmix->NumChannels)
+				<< SubmixAlivePing.IsMainSubmix(InSubmix == GetMainSubmix())
+				<< SubmixAlivePing.IsObjectBased(InSubmix->IsObjectBased());
+		};
+
+		Submixes.Iterate([this, &TraceSubmixLoadedMessage](const FSubmixMap::FPair& SubmixPair)
+		{
+			const FMixerSubmixPtr& Submix = SubmixPair.Value;
+			if (Submix.IsValid())
+			{
+				TraceSubmixLoadedMessage(Submix);
+			}
+		});
+
+		FMixerSubmixPtr MainSubmix = GetMainSubmix().Pin();
+		if (MainSubmix.IsValid())
+		{
+			TraceSubmixLoadedMessage(MainSubmix);
+		}
+	}
+}
+
+void FAtomRuntime::UpdateSubmixesAlivePingTime()
+{
+	SubmixesAlivePingTimeSec += RuntimeDeltaTime;
+
+	if (SubmixesAlivePingTimeSec > SubmixesAlivePingWaitTimeSec)
+	{
+		SendSubmixesAlivePing();
+		SubmixesAlivePingTimeSec = 0.0;
+	}
+}
+
+void FAtomRuntime::RegisterSubmixEnvelopeFollowerCVars()
+{
+	// StartSubmixEnvelopeFollowerCVar
+	StartSubmixEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
+		*FString::Printf(TEXT("atom.StartSubmixEnvelopeFollower_AR%d"), RuntimeID),
+		FString(),
+		TEXT("Starts a submix envelope follower (args= submix name)\n"),
+		ECVF_Default
+	);
+
+	if (StartSubmixEnvelopeFollowerCVar)
+	{
+		StartSubmixEnvelopeFollowerCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FAtomRuntime::OnStartSubmixEnvelopeFollowerCVarChanged));
+	}
+
+	// StopSubmixEnvelopeFollowerCVar
+	StopSubmixEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
+		*FString::Printf(TEXT("atom.StopSubmixEnvelopeFollower_AR%d"), RuntimeID),
+		FString(),
+		TEXT("Stops a submix envelope follower (args= submix name)\n"),
+		ECVF_Default
+	);
+
+	if (StopSubmixEnvelopeFollowerCVar)
+	{
+		StopSubmixEnvelopeFollowerCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FAtomRuntime::OnStopSubmixEnvelopeFollowerCVarChanged));
+	}
+}
+
+void FAtomRuntime::UnregisterSubmixEnvelopeFollowerCVars()
+{
+	IConsoleManager::Get().UnregisterConsoleObject(StartSubmixEnvelopeFollowerCVar);
+	IConsoleManager::Get().UnregisterConsoleObject(StopSubmixEnvelopeFollowerCVar);
+}
+
+void FAtomRuntime::RegisterSubmixLevelMeterCVars()
+{
+	// StartSubmixLevelMeterCVar
+	StartSubmixLevelMeterCVar = IConsoleManager::Get().RegisterConsoleVariable(
+		*FString::Printf(TEXT("atom.StartSubmixLevelMeter_AR%d"), RuntimeID),
+		FString(),
+		TEXT("Starts a submix SDK level meter (args= submix name)\n"),
+		ECVF_Default
+	);
+
+	if (StartSubmixLevelMeterCVar)
+	{
+		StartSubmixLevelMeterCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FAtomRuntime::OnStartSubmixLevelMeterCVarChanged));
+	}
+
+	// StopSubmixLevelMeterCVar
+	StopSubmixLevelMeterCVar = IConsoleManager::Get().RegisterConsoleVariable(
+		*FString::Printf(TEXT("atom.StopSubmixLevelMeter_AR%d"), RuntimeID),
+		FString(),
+		TEXT("Stops a submix SDK level meter (args= submix name)\n"),
+		ECVF_Default
+	);
+
+	if (StopSubmixLevelMeterCVar)
+	{
+		StopSubmixLevelMeterCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FAtomRuntime::OnStopSubmixLevelMeterCVarChanged));
+	}
+}
+
+void FAtomRuntime::UnregisterSubmixLevelMeterCVars()
+{
+	IConsoleManager::Get().UnregisterConsoleObject(StartSubmixLevelMeterCVar);
+	IConsoleManager::Get().UnregisterConsoleObject(StopSubmixLevelMeterCVar);
+}
+
+void FAtomRuntime::OnStartSubmixLevelMeterCVarChanged(IConsoleVariable* InStartSubmixLevelMeterCVar)
+{
+	ensure(IsInGameThread());
+
+	if (InStartSubmixLevelMeterCVar)
+	{
+		FAtomThread::RunCommandOnAtomThread([this, SubmixName = InStartSubmixLevelMeterCVar->GetString()]()
+		{
+			StartSubmixLevelMeterFromCVar(SubmixName);
+		});
+	}
+}
+
+void FAtomRuntime::OnStopSubmixLevelMeterCVarChanged(IConsoleVariable* InStopSubmixLevelMeterCVar)
+{
+	ensure(IsInGameThread());
+
+	if (InStopSubmixLevelMeterCVar)
+	{
+		FAtomThread::RunCommandOnAtomThread([this, SubmixName = InStopSubmixLevelMeterCVar->GetString()]()
+		{
+			StopSubmixLevelMeterFromCVar(SubmixName);
+		});
+	}
+}
+
+void FAtomRuntime::StartSubmixLevelMeterFromCVar(const FString& InSubmixName)
+{
+	using namespace Atom;
+
+	ensure(IsInAtomThread());
+
+	Submixes.Iterate([this, &InSubmixName](const FSubmixMap::FPair& SubmixPair)
+	{
+		const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+		if (Submix.IsValid() && Submix->GetName() == InSubmixName)
+		{
+			Submix->StartBusLevelMeterMeasuring();
+		}
+	});
+
+	FMixerSubmixPtr MainSubmix = GetMainSubmix().Pin();
+	if (MainSubmix.IsValid() && MainSubmix->GetName() == InSubmixName)
+	{
+		MainSubmix->StartBusLevelMeterMeasuring();
+	}
+}
+
+void FAtomRuntime::StopSubmixLevelMeterFromCVar(const FString& InSubmixName)
+{
+	using namespace Atom;
+
+	ensure(IsInAtomThread());
+
+	Submixes.Iterate([this, &InSubmixName](const FSubmixMap::FPair& SubmixPair)
+	{
+		const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+		if (Submix.IsValid() && Submix->GetName() == InSubmixName)
+		{
+			Submix->StopBusLevelMeterMeasuring();
+		}
+	});
+
+	FMixerSubmixPtr MainSubmix = GetMainSubmix().Pin();
+	if (MainSubmix.IsValid() && MainSubmix->GetName() == InSubmixName)
+	{
+		MainSubmix->StopBusLevelMeterMeasuring();
+	}
+}
+
+void FAtomRuntime::OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar)
+{
+	ensure(IsInGameThread());
+
+	if (InStartSubmixEnvelopeFollowerCVar)
+	{
+		FAtomThread::RunCommandOnAtomThread([this, SubmixName = InStartSubmixEnvelopeFollowerCVar->GetString()]()
+		{
+			StartSubmixEnvelopeFollowerFromCVar(SubmixName);
+		});
+	}
+}
+
+void FAtomRuntime::OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar)
+{
+	ensure(IsInGameThread());
+
+	if (InStopSubmixEnvelopeFollowerCVar)
+	{
+		FAtomThread::RunCommandOnAtomThread([this, SubmixName = InStopSubmixEnvelopeFollowerCVar->GetString()]()
+		{
+			StopSubmixEnvelopeFollowerFromCVar(SubmixName);
+		});
+	}
+}
+
+void FAtomRuntime::StartSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName)
+{
+	using namespace Atom;
+
+	ensure(IsInAtomThread());
+
+	// Attack/Release default times used in USoundSubmix constructor
+	constexpr int32 AttackTime  = 10;
+	constexpr int32 ReleaseTime = 500;
+
+	Submixes.Iterate([this, &InSubmixName, AttackTime, ReleaseTime](const FSubmixMap::FPair& SubmixPair)
+	{
+		const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+		if (Submix.IsValid() && Submix->GetName() == InSubmixName)
+		{
+			Submix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
+		}
+	});
+
+	FMixerSubmixPtr MainSubmix = GetMainSubmix().Pin();
+	if (MainSubmix.IsValid() && MainSubmix->GetName() == InSubmixName)
+	{
+		MainSubmix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
+	}
+}
+
+void FAtomRuntime::StopSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName)
+{
+	using namespace Atom;
+
+	ensure(IsInAtomThread());
+
+	Submixes.Iterate([this, &InSubmixName](const FSubmixMap::FPair& SubmixPair)
+	{
+		const FMixerSubmixPtr& Submix = SubmixPair.Value;
+
+		if (Submix.IsValid() && Submix->GetName() == InSubmixName)
+		{
+			Submix->StopEnvelopeFollowing();
+		}
+	});
+
+	FMixerSubmixPtr MainSubmix = GetMainSubmix().Pin();
+	if (MainSubmix.IsValid() && MainSubmix->GetName() == InSubmixName)
+	{
+		MainSubmix->StopEnvelopeFollowing();
+	}
+}
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 void FAtomRuntime::ReportSoundFailedToStart(const uint64 AtomComponentID, FAtomVirtualLoop* VirtualLoop)
 {
@@ -6373,6 +6974,10 @@ void FAtomRuntime::SendUpdateResultsToGameThread(const int32 FirstActiveIndex)
 
 void FAtomRuntime::UpdateProfilers()
 {
+#if ATOM_PROFILERTRACE_ENABLED
+	UpdateSubmixesAlivePingTime();
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 #if ENABLE_ATOM_MONITOR
 	if (auto Manager = FAtomRuntime::GetAtomRuntimeManager())
 	{
@@ -6436,11 +7041,11 @@ void FAtomRuntime::FlushAudioRenderingCommands(bool bPumpSynchronously)
 	}
 }
 
-void FAtomRuntime::StopActiveSound(uint64 AtomComponentID)
+void FAtomRuntime::StopActiveSound(uint64 AtomComponentID, const FString* EventLogID)
 {
 	const FAtomRuntimeId AtomRuntimeID = RuntimeID;
 
-	SendCommandToActiveSounds(AtomComponentID, [AtomRuntimeID](FAtomActiveSound& ActiveSound)
+	SendCommandToActiveSounds(AtomComponentID, [AtomRuntimeID, EventLogID](FAtomActiveSound& ActiveSound)
 	{
 		FAtomRuntimeManager* RuntimeManager = GCriWare->GetCriWareCore()->GetAtomRuntimeManager();
 
@@ -6449,6 +7054,13 @@ void FAtomRuntime::StopActiveSound(uint64 AtomComponentID)
 			FAtomRuntimeHandle AtomRuntime = RuntimeManager->GetAtomRuntime(AtomRuntimeID);
 			if (AtomRuntime.IsValid())
 			{
+#if ATOM_PROFILERTRACE_ENABLED
+				if (EventLogID)
+				{
+					Atom::Trace::EventLog::SendActiveSoundEvent(ActiveSound, *EventLogID);
+				}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 				AtomRuntime->AddSoundToStop(&ActiveSound);
 			}
 		}
@@ -6457,9 +7069,28 @@ void FAtomRuntime::StopActiveSound(uint64 AtomComponentID)
 
 void FAtomRuntime::PauseActiveSound(uint64 AtomComponentID, const bool bInIsPaused)
 {
-	SendCommandToActiveSounds(AtomComponentID, [bInIsPaused](FAtomActiveSound& ActiveSound)
+	check(IsInAtomThread());
+
+	const FAtomRuntimeId AtomRuntimeID = RuntimeID;
+
+	SendCommandToActiveSounds(AtomComponentID, [bInIsPaused, AtomRuntimeID](FAtomActiveSound& ActiveSound)
 	{
 		ActiveSound.bIsPaused = bInIsPaused;
+
+#if ATOM_PROFILERTRACE_ENABLED
+		if (GCriWare)
+		{
+			FAtomRuntimeManager* AtomRuntimeManager = GCriWare->GetAtomRuntimeManager();
+			if (AtomRuntimeManager)
+			{
+				FAtomRuntimeHandle AtomRuntime = AtomRuntimeManager->GetAtomRuntime(AtomRuntimeID);
+				if (AtomRuntime.IsValid())
+				{
+					Atom::Trace::EventLog::SendActiveSoundEvent(ActiveSound, bInIsPaused ? Atom::Trace::EventLog::ID::PauseSoundRequested : Atom::Trace::EventLog::ID::ResumeSoundRequested);
+				}
+			}
+		}
+#endif // ATOM_PROFILERTRACE_ENABLED
 	});
 }
 
@@ -6520,10 +7151,19 @@ void FAtomRuntime::RemoveActiveSound(FAtomActiveSound* ActiveSound)
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel);
 	if (bChannelEnabled)
 	{
-		UE_TRACE_LOG(CriWareAtom, SoundStop, AtomMixerChannel)
-			<< SoundStop.RuntimeID(ActiveSound->AtomRuntime->GetAtomRuntimeID())
-			<< SoundStop.Timestamp(FPlatformTime::Cycles64())
-			<< SoundStop.PlayOrder(ActiveSound->PlayOrder);
+		const TObjectPtr<UObject> SoundObjectPtr = Atom::Trace::Util::GetSoundObjectPointer(*ActiveSound);
+		if (SoundObjectPtr)
+		{
+			UE_TRACE_LOG(CriWareAtom, SoundStop, AtomMixerChannel)
+				<< SoundStop.RuntimeID(ActiveSound->AtomRuntime->GetAtomRuntimeID())
+				<< SoundStop.Timestamp(FPlatformTime::Cycles64())
+				<< SoundStop.PlayOrder(ActiveSound->PlayOrder)
+				<< SoundStop.AssetPath(*SoundObjectPtr->GetPathName())
+				<< SoundStop.EventLogName(*Atom::Trace::EventLog::ID::SoundStop)
+				<< SoundStop.SoundClassName(*Atom::Trace::Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()))
+				<< SoundStop.ActorLabel(*Atom::Trace::Util::GetOwnerActorLabel(*ActiveSound))
+				<< SoundStop.ActorIconName(*Atom::Trace::Util::GetOwnerActorIconName(*ActiveSound).ToString());
+		}
 	}
 #endif // ATOM_PROFILERTRACE_ENABLED
 
@@ -6593,6 +7233,10 @@ void FAtomRuntime::StopAllSounds(bool bShouldStopUISounds)
 
 		return;
 	}
+
+#if ATOM_PROFILERTRACE_ENABLED
+	Atom::Trace::EventLog::SendEvent(RuntimeID, Atom::Trace::EventLog::ID::StopAllRequested);
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 	for (int32 SoundIndex = ActiveSounds.Num() - 1; SoundIndex >= 0; --SoundIndex)
 	{
@@ -7427,6 +8071,10 @@ void FAtomRuntime::StopSoundsUsingResource(IAtomSoundResource* InSound, TArray<U
 					}
 				}
 
+#if ATOM_PROFILERTRACE_ENABLED
+				Atom::Trace::EventLog::SendActiveSoundEvent(*ActiveSound, Atom::Trace::EventLog::ID::StopRequestSoundsUsingResource);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 				AddSoundToStop(ActiveSound);
 				bStoppedSounds = true;
 			}
@@ -7590,21 +8238,6 @@ void FAtomRuntime::OnProcessAudioStream()
 	// Mix operation are available from any thread execpt Game/Atom Thread we just need to avoid self overlaps.
 	FScopeLock Lock(&AudioRenderCritSec);
 
-	// todo move this to submix's update when rack and use pcm out
-	
-	// render or game t
-	MasterRack->ProcessAudio(this);
-	{
-		FScopeLock LockRacks(&AsrRacksCS);
-		for (auto& Pair : AsrRacks)
-		{
-			if (UAtomRack* Rack = Cast<UAtomRack>(const_cast<UAtomRackBase*>(Pair.Key)))
-			{
-				Rack->ProcessAudio(this);
-			}
-		}
-	}
-
 	// This function could be called in a task manager, which means the thread ID may change between calls.
 	ResetAudioRenderingThreadID();
 
@@ -7738,25 +8371,61 @@ void FAtomRuntime::UpdateAtomMixer()
 
 void FAtomRuntime::UpdateActiveSoundPlaybackTime(bool bIsGameTicking)
 {
+#if ATOM_PROFILERTRACE_ENABLED
+	auto ShouldSendIsAliveTraceMessage = [](const FAtomActiveSound& ActiveSound, const float DeltaTime) -> bool
+		{
+			if (ActiveSound.IsPlayingAudio())
+			{
+				// Send a ping to Atom Insights every second to confirm the sound is still playing.
+				// This is to ensure long duration sounds (such as ambiences) will still appear in snapshot files if their start action was before the snapshot start
+				return FMath::Floor(ActiveSound.PlaybackTimeUnscaled + DeltaTime) - FMath::Floor(ActiveSound.PlaybackTimeUnscaled) > 0.0f;
+			}
+
+			return false;
+		};
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 	if (bIsGameTicking)
 	{
+		const float DeltaTime = GetRuntimeDeltaTime();
+
 		for (FAtomActiveSound* ActiveSound : ActiveSounds)
 		{
+#if ATOM_PROFILERTRACE_ENABLED
+			if (ShouldSendIsAliveTraceMessage(*ActiveSound, DeltaTime))
+			{
+				SendSoundIsAlivePingTraceMessage(*ActiveSound);
+			}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 			// Scale the playback time with the device delta time and the current "min pitch" of the sounds which would play on it.
-			const float DeltaTimePitchCorrected = GetRuntimeDeltaTime() * ActiveSound->MinCurrentPitch;
+			const float DeltaTimePitchCorrected = DeltaTime * ActiveSound->MinCurrentPitch;
+
 			ActiveSound->PlaybackTime += DeltaTimePitchCorrected;
+			ActiveSound->PlaybackTimeUnscaled += DeltaTime;
 			ActiveSound->PlaybackTimeNonVirtualized += DeltaTimePitchCorrected;
 		}
 	}
 	else if (GIsEditor)
 	{
+		const float DeltaTime = GetRuntimeDeltaTime();
+
 		for (FAtomActiveSound* ActiveSound : ActiveSounds)
 		{
 			if (ActiveSound->bIsPreviewSound)
 			{
+#if ATOM_PROFILERTRACE_ENABLED
+				if (ShouldSendIsAliveTraceMessage(*ActiveSound, RuntimeDeltaTime))
+				{
+					SendSoundIsAlivePingTraceMessage(*ActiveSound);
+				}
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 				// Scale the playback time with the device delta time and the current "min pitch" of the sounds which would play on it.
-				const float DeltaTimePitchCorrected = GetRuntimeDeltaTime() * ActiveSound->MinCurrentPitch;
+				const float DeltaTimePitchCorrected = DeltaTime * ActiveSound->MinCurrentPitch;
+
 				ActiveSound->PlaybackTime += DeltaTimePitchCorrected;
+				ActiveSound->PlaybackTimeUnscaled += DeltaTime;
 				ActiveSound->PlaybackTimeNonVirtualized += DeltaTimePitchCorrected;
 			}
 		}
@@ -8050,20 +8719,12 @@ void FAtomRuntime::HandleSDKOnAtomExSequencerEvent(const CriAtomExSequenceEventI
 	}
 }
 
-/*bool FAtomRuntime::IsValidDefaultSoundRendererType(EAtomSoundRendererType_2::Type RendererType)
-{
-	return (RendererType == EAtomSoundRendererType_2::Hardware1 ||
-		RendererType == EAtomSoundRendererType_2::Hardware2 ||
-		RendererType == EAtomSoundRendererType_2::Hardware3 ||
-		RendererType == EAtomSoundRendererType_2::Hardware4);
-}*/
-
 CriAtomSoundRendererType FAtomRuntime::GetAtomExSoundRendererType(EAtomSoundRendererType RendererType)
 {
 	switch (RendererType)
 	{
 	case EAtomSoundRendererType::Default:
-		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_HW1;
+		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_NATIVE;
 	case EAtomSoundRendererType::Main:
 	case EAtomSoundRendererType::BGM:
 	case EAtomSoundRendererType::Voice:
@@ -8080,7 +8741,7 @@ CriAtomSoundRendererType FAtomRuntime::GetAtomExSoundRendererType(EAtomSoundRend
 	case EAtomSoundRendererType::Muted:
 		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_PSEUDO;
 	default:
-		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_HW1;
+		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_NATIVE;
 	}
 }
 
@@ -8138,7 +8799,7 @@ int32 FAtomRuntime::GetAtomExSoundRendererNumPorts(EAtomSoundRendererType Render
 	}
 }
 
-CriAtomSoundRendererType FAtomRuntime::GetSoundfieldAtomExSoundRendererType(EAtomSoundfieldRendererType SoundfieldRendererType)
+CriAtomSoundRendererType FAtomRuntime::GetSoundfieldAtomExSoundRendererType(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
 {
 	switch (SoundfieldRendererType)
 	{
@@ -8149,13 +8810,13 @@ CriAtomSoundRendererType FAtomRuntime::GetSoundfieldAtomExSoundRendererType(EAto
 	case EAtomSoundfieldRendererType::Ambisonics:
 		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_AMBISONICS; // cannot encode to ambisonic
 	case EAtomSoundfieldRendererType::SoundObject:
-		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_OBJECT; // Experimental (limited to 16ch)
+		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_OBJECT; // for 16, 32, 64 or 128 channels of sound objects
 	default:
 		return CriAtomSoundRendererType::CRIATOM_SOUND_RENDERER_PASSTHROUGH; // disable any kind of soundfield encoding and render directly to channel of platform default device
 	}
 }
 
-int32 FAtomRuntime::GetSoundfieldAtomExSoundRendererNumChannels(EAtomSoundfieldRendererType SoundfieldRendererType)
+int32 FAtomRuntime::GetSoundfieldAtomExSoundRendererNumChannels(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
 {
 	switch (SoundfieldRendererType)
 	{
@@ -8164,15 +8825,38 @@ int32 FAtomRuntime::GetSoundfieldAtomExSoundRendererNumChannels(EAtomSoundfieldR
 	case EAtomSoundfieldRendererType::Spatializer:
 		return INDEX_NONE; // inherited // (ignored if HRTF is enabled in Atom)
 	case EAtomSoundfieldRendererType::Ambisonics:
-		return INDEX_NONE; // inherited - Master
+		if (EncodingSettings)
+		{
+			const FAtomAmbisonicsSettingsProxy& AmbisonicsEncodingSettings = Atom::DowncastProxyRef<const FAtomAmbisonicsSettingsProxy>(*EncodingSettings);
+			uint32 AmbisonicsOrder = FMath::Clamp(AmbisonicsEncodingSettings.AmbisonicsOrder, 1, 7);
+			return FMath::Square(AmbisonicsOrder + 1); // (N+1)^2 channels for Nth order ambisonics
+		}
+		return INDEX_NONE; // inherited
 	case EAtomSoundfieldRendererType::SoundObject:
-		return 16; // Experimental: only 16 channels are supported actually.
+	{
+		if (EncodingSettings)
+		{
+			const FAtomSoundObjectSettingsProxy& SoundObjectEncodingSettings = Atom::DowncastProxyRef<const FAtomSoundObjectSettingsProxy>(*EncodingSettings);
+			switch (SoundObjectEncodingSettings.MaxSpatialObjects)
+			{
+			case EAtomSoundObjectLimit::ObjectLimit16:
+				return 16;
+			case EAtomSoundObjectLimit::ObjectLimit32:
+				return 32;
+			case EAtomSoundObjectLimit::ObjectLimit64:
+				return 64;
+			case EAtomSoundObjectLimit::ObjectLimit128:
+				return 128;
+			}
+		}
+		return 16;
+	}
 	default:
 		return INDEX_NONE; // inherited -> Parent or Master
 	}
 }
 
-CriAtomSpeakerMapping FAtomRuntime::GetSoundfieldAtomExSoundRendererSpeakerMapping(EAtomSoundfieldRendererType SoundfieldRendererType)
+CriAtomSpeakerMapping FAtomRuntime::GetSoundfieldAtomExSoundRendererSpeakerMapping(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
 {
 	// sound sources any channel to panning out channels 
 	// / Downmixer output mapping - auto means same as downmixer input
@@ -8183,11 +8867,69 @@ CriAtomSpeakerMapping FAtomRuntime::GetSoundfieldAtomExSoundRendererSpeakerMappi
 	case EAtomSoundfieldRendererType::Spatializer:
 		return CriAtomSpeakerMapping::CRIATOM_SPEAKER_MAPPING_AUTO;
 	case EAtomSoundfieldRendererType::Ambisonics:
+	{
+		if (EncodingSettings)
+		{
+			const FAtomAmbisonicsSettingsProxy& AmbisonicsEncodingSettings = Atom::DowncastProxyRef<const FAtomAmbisonicsSettingsProxy>(*EncodingSettings);
+			uint32 AmbisonicsOrder = FMath::Clamp(AmbisonicsEncodingSettings.AmbisonicsOrder, 1, 7);
+			return static_cast<CriAtomSpeakerMapping>(CRIATOM_SPEAKER_MAPPING_AMBISONICS_1P + (AmbisonicsOrder - 1));
+		}
 		return CriAtomSpeakerMapping::CRIATOM_SPEAKER_MAPPING_AMBISONICS_3P;
+	}
 	case EAtomSoundfieldRendererType::SoundObject:
-		return CriAtomSpeakerMapping::CRIATOM_SPEAKER_MAPPING_OBJECT;
+	{
+		if (EncodingSettings)
+		{
+			const FAtomSoundObjectSettingsProxy& SoundObjectEncodingSettings = Atom::DowncastProxyRef<const FAtomSoundObjectSettingsProxy>(*EncodingSettings);
+			switch (SoundObjectEncodingSettings.MaxSpatialObjects)
+			{
+			case EAtomSoundObjectLimit::ObjectLimit16:
+				return CRIATOM_SPEAKER_MAPPING_OBJECT_16;
+			case EAtomSoundObjectLimit::ObjectLimit32:
+				return CRIATOM_SPEAKER_MAPPING_OBJECT_32;
+			case EAtomSoundObjectLimit::ObjectLimit64:
+				return CRIATOM_SPEAKER_MAPPING_OBJECT_64;
+			case EAtomSoundObjectLimit::ObjectLimit128:
+				return CRIATOM_SPEAKER_MAPPING_OBJECT_128;
+			}
+		}
+		return CRIATOM_SPEAKER_MAPPING_OBJECT_16;
+	}
 	default:
 		return CriAtomSpeakerMapping::CRIATOM_SPEAKER_MAPPING_AUTO;
+	}
+}
+
+CriAtomExAcfDspBusOutputType FAtomRuntime::GetAtomExDspBusOutputType(EAtomSoundRendererType RendererType)
+{
+	switch (RendererType)
+	{
+	case EAtomSoundRendererType::Main:
+		return CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_MAIN;
+	case EAtomSoundRendererType::Pad:
+		return CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PAD_SPEAKER;
+	case EAtomSoundRendererType::User:
+		return CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PERSONAL;
+	case EAtomSoundRendererType::Haptic:
+		return CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PAD_HAPTIC;
+	case EAtomSoundRendererType::Muted:
+		return CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_NONE;
+	default:
+		return CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_NONE;
+	}
+}
+
+CriAtomExAcfDspBusOutputType FAtomRuntime::GetSoundfieldAtomExDspBusOutputType(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
+{
+	switch (SoundfieldRendererType)
+	{
+	case EAtomSoundfieldRendererType::Default:
+	case EAtomSoundfieldRendererType::Spatializer:
+	case EAtomSoundfieldRendererType::Ambisonics:
+	case EAtomSoundfieldRendererType::SoundObject:
+	case EAtomSoundfieldRendererType::Passthrough:
+	default:
+		return CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_MAIN_PASSTHROUGH;
 	}
 }
 
@@ -8337,6 +9079,21 @@ EAtomSpeakerChannelMap FAtomRuntime::GetSpeakerChannelMapFromAtomSpeakerMapping(
 	}
 }
 
+EAtomSoundRendererType FAtomRuntime::GetSoundRendererFromAtomExDspBusOuputType(CriAtomExAcfDspBusOutputType AtomDspBusOutputType)
+{
+	switch (AtomDspBusOutputType)
+	{
+	case CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_NONE: return EAtomSoundRendererType::Asr;
+	case CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_MAIN:
+	case CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_MAIN_PASSTHROUGH: return EAtomSoundRendererType::Main;
+	case CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PAD_SPEAKER: return EAtomSoundRendererType::Pad;
+	case CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PAD_HAPTIC: return EAtomSoundRendererType::Haptic;
+	case CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PERSONAL:
+	case CriAtomExAcfDspBusOutputType::CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PERSONAL_PASSTHROUGH: return EAtomSoundRendererType::User;
+	default: return EAtomSoundRendererType::Default;
+	}
+}
+
 int32 FAtomRuntime::GetAtomDefaultVoicePoolIdentifier()
 {
 	return GAtomMixerDefaultVoicePoolIdentifier;
@@ -8364,11 +9121,14 @@ FUintVector2 FAtomRuntime::GetAllowedACBVersions()
 
 uint32 FAtomRuntime::GetCurrentACFVersion()
 {
-	if (const auto& AtomRuntime = FAtomRuntimeManager::Get()->GetActiveAtomRuntime(); AtomRuntime.IsValid())
+	if (auto AtomRuntimeManager = FAtomRuntimeManager::Get())
 	{
-		if (const UAtomConfig* AtomConfig = AtomRuntime->GetAtomConfiguration(); IsValid(AtomConfig))
+		if (const auto& AtomRuntime = AtomRuntimeManager->GetActiveAtomRuntime(); AtomRuntime.IsValid())
 		{
-			return AtomConfig->GetACFVersion();
+			if (const UAtomConfig* AtomConfig = AtomRuntime->GetAtomConfiguration(); IsValid(AtomConfig))
+			{
+				return AtomConfig->GetACFVersion();
+			}
 		}
 	}
 	return INDEX_NONE;
@@ -9285,11 +10045,11 @@ void FAtomRuntime::HandleAtomMemoryInfo(const TArray<FString>& Args, FOutputDevi
 		FileArWrapper = new FOutputDeviceArchiveWrapper(FileAr);
 		ReportAr = FileArWrapper;
 
-		UE_LOG(LogEngine, Log, TEXT("AtomMemReport: saving to %s"), *FilenameFull);
+		UE_LOG(LogCriWareCore, Log, TEXT("AtomMemReport: saving to %s"), *FilenameFull);
 	}
 	else
 	{
-		UE_LOG(LogEngine, Log, TEXT("Use command \"AtomMemReport -log\" to output to client logs or the passed through FOutputDevice."));
+		UE_LOG(LogCriWareCore, Log, TEXT("Use command \"AtomMemReport -log\" to output to client logs or the passed through FOutputDevice."));
 	}
 
 	// Get the sound wave class.

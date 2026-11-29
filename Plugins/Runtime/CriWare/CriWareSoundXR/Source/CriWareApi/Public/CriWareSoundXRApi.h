@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #define CRI_XPT_DISABLE_UNPREFIXED_TYPE

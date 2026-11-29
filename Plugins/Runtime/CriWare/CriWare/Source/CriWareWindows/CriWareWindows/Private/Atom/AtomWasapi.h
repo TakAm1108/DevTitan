@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h" 
 
@@ -16,7 +16,7 @@ public:
 	void UnsetWasapiEndpoint(CriAtomSoundRendererType SoundRendererType);
 	void SetWasapiSpatialAudio(CriAtomSoundRendererType SoundRendererType, bool bEnable);
 
-	TMap<FName, FName> WasapiEndpoints; // <DeviceId, DeviceName>
+	TMap<FName, FString> WasapiEndpoints; // <DeviceId, DeviceName>
 
 public:
 	void HandleNativeOnWasapiEndpoint(IMMDevice* Device);

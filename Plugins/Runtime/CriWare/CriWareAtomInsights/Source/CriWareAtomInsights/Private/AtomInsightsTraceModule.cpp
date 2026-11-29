@@ -1,44 +1,124 @@
-﻿
+
 #include "AtomInsightsTraceModule.h"
 
 #include "CoreGlobals.h"
 #include "Insights/IInsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "ISessionServicesModule.h"
+#include "ITraceController.h"
 #include "Misc/App.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Runtime/Launch/Resources/Version.h"
+#include "SocketSubsystem.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Trace.h"
 #include "TraceServices/Model/Channel.h"
 #include "TraceServices/Model/Diagnostics.h"
+#include "Trace/StoreClient.h"
 
-#include "Providers/MixerSourceTraceProvider.h"
+#include "CriWareAtomInsightsModule.h"
+#include "CriWareAtomInsightsLog.h"
 #include "Providers/VirtualLoopTraceProvider.h"
+#include "Cache/AtomInsightsCacheManager.h"
+#include "TraceWriter/AtomInsightsCacheTraceWriter.h"
 
 namespace Atom::Insights
 {
 	namespace FTraceModulePrivate
 	{
-		static const TCHAR* CPUChannelName = TEXT("Cpu");
 		static const TCHAR* AtomChannelName = TEXT("Atom");
 		static const TCHAR* AtomMixerChannelName = TEXT("AtomMixer");
+		static const TCHAR* BookmarkChannelName = TEXT("Bookmark");
+
+		FString GetTraceStoreFilePath(const FString& FileName)
+		{
+			auto GetTraceHostAddress = []() -> FString
+			{
+				TSharedPtr<FInternetAddr> RecorderAddress;
+
+				if (ISocketSubsystem* Sockets = ISocketSubsystem::Get())
+				{
+					bool bCanBindAll = false;
+					RecorderAddress = Sockets->GetLocalHostAddr(*GLog, bCanBindAll);
+				}
+
+				if (RecorderAddress.IsValid())
+				{
+					constexpr bool bAppendPort = false;
+					return RecorderAddress->ToString(bAppendPort);
+				}
+
+				return "127.0.0.1";
+			};
+
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+			const TUniquePtr<UE::Trace::FStoreClient> StoreClient = UE::Trace::FStoreClient::Create(*GetTraceHostAddress());
+#else
+			const TUniquePtr<UE::Trace::FStoreClient> StoreClient(UE::Trace::FStoreClient::Connect(*GetTraceHostAddress()));
+#endif
+			if (StoreClient.IsValid())
+			{
+				if (const UE::Trace::FStoreClient::FStatus* StoreClientStatus = StoreClient->GetStatus())
+				{
+					const FString TraceStorePath = FString(StoreClientStatus->GetStoreDir());
+
+					FString FilePath = FPaths::Combine(TraceStorePath, FileName);
+					FPaths::NormalizeFilename(FilePath);
+
+					return FilePath;
+				}
+			}
+
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Failed to connect to the Trace Store Client, returning an empty file path."));
+
+			return FString();
+		}
 	}
 
-	/*void FRewindDebugger::RecordingStarted()
+	/*void FRewindDebuggerAtomInsightsRuntime::RecordingStarted()
 	{
 		using namespace FTraceModulePrivate;
 
 		UE::Trace::ToggleChannel(AtomChannelName, true);
 		UE::Trace::ToggleChannel(AtomMixerChannelName, true);
+		UE::Trace::ToggleChannel(BookmarkChannelName, true);
 	}*/
 
 	FTraceModule::FTraceModule()
 #if !WITH_EDITOR
-		: AtomChannels({ FTraceModulePrivate::AtomChannelName, FTraceModulePrivate::AtomMixerChannelName })
+		: AtomChannels({ FTraceModulePrivate::AtomChannelName, FTraceModulePrivate::AtomMixerChannelName, FTraceModulePrivate::BookmarkChannelName })
 		, EmptyArray()
 #endif
 	{
+#if WITH_EDITOR
+		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FTraceModule::OnTraceStopped);
+#else
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
 
+		const TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+		if (SessionManager.IsValid())
+		{
+			SessionManager->OnSessionsUpdated().AddRaw(this, &FTraceModule::OnSessionsUpdated);
+		}
+#endif // WITH_EDITOR
+	}
+
+	FTraceModule::~FTraceModule()
+	{
+#if WITH_EDITOR
+		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
+#else
+		if (FModuleManager::Get().IsModuleLoaded("SessionServices"))
+		{
+			ISessionServicesModule& SessionServicesModule = FModuleManager::GetModuleChecked<ISessionServicesModule>("SessionServices");
+
+			const TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+			if (SessionManager.IsValid())
+			{
+				SessionManager->OnSessionsUpdated().RemoveAll(this);
+			}
+		}
+#endif // WITH_EDITOR
 	}
 
 	void FTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
@@ -77,11 +157,11 @@ namespace Atom::Insights
 		using namespace FTraceModulePrivate;
 
 #if WITH_EDITOR
-		const bool bCPUOn = UE::Trace::ToggleChannel(CPUChannelName, true);
 		const bool bAtomOn = UE::Trace::ToggleChannel(AtomChannelName, true);
 		const bool bAtomMixerOn = UE::Trace::ToggleChannel(AtomMixerChannelName, true);
+		const bool bBookmarkChannelOn = UE::Trace::ToggleChannel(BookmarkChannelName, true);
 
-		return bCPUOn && bAtomOn && bAtomMixerOn;
+		return bAtomOn && bAtomMixerOn && bBookmarkChannelOn;
 #else
 		if (!InstanceID.IsValid())
 		{
@@ -124,9 +204,9 @@ namespace Atom::Insights
 			}
 		};
 
-		DisableIfNotMarkedToRestore(CPUChannelName);
 		DisableIfNotMarkedToRestore(AtomChannelName);
 		DisableIfNotMarkedToRestore(AtomMixerChannelName);
+		DisableIfNotMarkedToRestore(BookmarkChannelName);
 	}
 
 	void FTraceModule::CacheCurrentlyEnabledTraceChannels()
@@ -154,23 +234,33 @@ namespace Atom::Insights
 	}
 
 #if !WITH_EDITOR
-	const UE::Trace::FStoreClient::FSessionInfo* FTraceModule::GetCurrentAnalysisSessionInfo() const
+	bool FTraceModule::IsSessionInfoAvailable() const
 	{
 		IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
 		TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession = InsightsModule.GetAnalysisSession();
-		if (!AnalysisSession.IsValid())
+		if (AnalysisSession.IsValid())
 		{
-			return nullptr;
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession.Get());
+
+			UE::Trace::FStoreClient* StoreClient = InsightsModule.GetStoreClient();
+			if (StoreClient)
+			{
+				const UE::Trace::FStoreClient::FSessionInfo* SessionInfo = StoreClient->GetSessionInfoByTraceId(AnalysisSession->GetTraceId());
+				return SessionInfo != nullptr;
+			}
+			// Direct traces have a trace ID of zero and a null StoreClient - check IDiagnosticsProvider to see if we are running a direct trace
+			else if (AnalysisSession->GetTraceId() == 0)
+			{
+				const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*AnalysisSession.Get());
+				if (DiagnosticsProvider)
+				{
+					return DiagnosticsProvider->IsSessionInfoAvailable();
+				}
+			}
 		}
 
-		UE::Trace::FStoreClient* StoreClient = InsightsModule.GetStoreClient();
-		if (StoreClient == nullptr)
-		{
-			return nullptr;
-		}
-
-		return StoreClient->GetSessionInfoByTraceId(AnalysisSession->GetTraceId());
+		return false;
 	}
 
 	bool FTraceModule::GetAtomTracesAreEnabled() const
@@ -265,10 +355,15 @@ namespace Atom::Insights
 			InSession.AddAnalyzer(Provider->ConstructAnalyzer(InSession));
 		}
 
+#if WITH_EDITOR
+		FAtomInsightsCacheManager& CacheManager = FCriWareAtomInsightsModule::GetChecked().GetCacheManager();
+		CacheManager.ClearCache();
+#endif // WITH_EDITOR
+
 		OnAnalysisStarting.Broadcast(FPlatformTime::Seconds());
 	}
 
-	void FTraceModule::StartTraceAnalysis(const bool bOnlyTraceAtomChannels)
+	void FTraceModule::StartTraceAnalysis(const bool bOnlyTraceAtomChannels, const ETraceMode InTraceMode)
 	{
 		if (bTraceAnalysisHasStarted)
 		{
@@ -276,10 +371,6 @@ namespace Atom::Insights
 		}
 
 #if WITH_EDITOR
-		// We don't want to stop any traces that were started prior to running Atom Insights
-		// Check the original state here
-		bStopTracingAfterAtomInsightsIsFinished = !FTraceAuxiliary::IsConnected();
-
 		CacheCurrentlyEnabledTraceChannels();
 
 		if (bOnlyTraceAtomChannels)
@@ -287,42 +378,81 @@ namespace Atom::Insights
 			DisableAllTraceChannels();
 		}
 
+		CurrentTraceMode = InTraceMode;
 		bTraceAnalysisHasStarted = EnableAtomInsightsTraceChannels();
 
-		if (!FTraceAuxiliary::IsConnected())
+		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+		if (FTraceAuxiliary::IsConnected())
 		{
+			// Start analysis with already connected live session
+			const FString& TraceDestination = FTraceAuxiliary::GetTraceDestinationString();
+
+			if (TraceDestination == "localhost" || TraceDestination == "127.0.0.1")
+			{
+				UnrealInsightsModule.StartAnalysisForLastLiveSession();
+			}
+		}
+		else
+		{
+			bIsAtomInsightsTrace = true;
+
 			// Clear all buffered data and prevent data from previous recordings from leaking into the new recording
 			FTraceAuxiliary::FOptions Options;
 			Options.bExcludeTail = true;
 
-			FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
+			if (CurrentTraceMode == ETraceMode::Recording)
+			{
+				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
+
+				UnrealInsightsModule.StartAnalysisForLastLiveSession();
+			}
+			else if (CurrentTraceMode == ETraceMode::Monitoring)
+			{
+				const uint32 DirectTracePort = UnrealInsightsModule.StartAnalysisWithDirectTrace();
+
+				const FString DirectTraceHost = FString::Printf(TEXT("127.0.0.1:%u"), DirectTracePort);
+
+				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+			}
 		}
 
-		// Even if a trace was already active, we still need to notify Atom Insights that analysis has begun
-		IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
-		InsightsModule.StartAnalysisForLastLiveSession();
 #else
-		bTraceAnalysisHasStarted = EnableAtomInsightsTraceChannels();
+		bAtomTraceChannelsEnabled = EnableAtomInsightsTraceChannels();
 #endif // WITH_EDITOR
+
+		bTraceAnalysisHasStarted = true;
 	}
 
 	void FTraceModule::StopTraceAnalysis()
 	{
 		if (FTraceAuxiliary::IsConnected())
 		{
-			DisableAtomInsightsTraceChannels();
+			FTraceAuxiliary::Stop();
+		}
+	}
 
-			if (bStopTracingAfterAtomInsightsIsFinished)
-			{
-				FTraceAuxiliary::Stop();
-			}
-
-			RestoreCachedChannels();
+#if WITH_EDITOR
+	void FTraceModule::OnTraceStopped(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination)
+	{
+		if (bIsAtomInsightsTrace)
+		{
+			bIsAtomInsightsTrace = false;
 		}
 
-		ChannelsToRestore.Empty();
+		if (bAtomTraceChannelsEnabled)
+		{
+			DisableAtomInsightsTraceChannels();
+			RestoreCachedChannels();
+			ChannelsToRestore.Empty();
+
+			bAtomTraceChannelsEnabled = false;
+		}
+
 		bTraceAnalysisHasStarted = false;
+		CurrentTraceMode = ETraceMode::None;
 	}
+#endif // WITH_EDITOR
 
 	void FTraceModule::OnOnlyTraceAtomChannelsStateChanged(const bool bOnlyTraceAtomChannels)
 	{
@@ -335,7 +465,14 @@ namespace Atom::Insights
 		{
 			// Re-cache the current settings for enabled channels. This may have changed since Atom Insights began.
 			CacheCurrentlyEnabledTraceChannels();
-			DisableAllTraceChannels();
+
+			// Don't disable other channels when piggybacking on an externally-started trace -
+			// the user picked those channels for their own profiling and we'd silently break it.
+			if (bIsAtomInsightsTrace)
+			{
+				DisableAllTraceChannels();
+			}
+
 			EnableAtomInsightsTraceChannels();
 		}
 		else
@@ -355,7 +492,7 @@ namespace Atom::Insights
 		return false;
 #else
 		// When attaching to a packaged build, we need to check whether we're connected and the Atom channels are enabled
-		return !bTraceAnalysisHasStarted && GetCurrentAnalysisSessionInfo() != nullptr && !GetAtomTracesAreEnabled();
+		return !bTraceAnalysisHasStarted && IsSessionInfoAvailable() && !GetAtomTracesAreEnabled();
 #endif // WITH_EDITOR
 	}
 
@@ -407,7 +544,135 @@ namespace Atom::Insights
 
 		return TraceController->HasAvailableInstance(InstanceID);
 	}
+
+	void FTraceModule::OnSessionsUpdated()
+	{
+		if (!InstanceID.IsValid())
+		{
+			const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+			TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession = UnrealInsightsModule.GetAnalysisSession();
+			if (AnalysisSession.IsValid())
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession.Get());
+
+				const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*AnalysisSession.Get());
+				if (DiagnosticsProvider && DiagnosticsProvider->IsSessionInfoAvailable())
+				{
+					InstanceID = DiagnosticsProvider->GetSessionInfo().InstanceId;
+				}
+			}
+		}
+
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+
+		const TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (TraceController.IsValid() && !TraceController->HasAvailableInstance(InstanceID))
+		{
+			TraceController->SendDiscoveryRequest();
+			TraceController->SendStatusUpdateRequest();
+		}
+	}
 #endif // !WITH_EDITOR
+
+	void FTraceModule::ExecuteConsoleCommand(const FString& InCommandStr)const 
+	{
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+
+		if (SessionManager.IsValid())
+		{
+			TArray<TSharedPtr<ISessionInfo>> Sessions;
+			SessionManager->GetSessions(Sessions);
+
+			for (const TSharedPtr<ISessionInfo>& Session : Sessions)
+			{
+				if (Session.IsValid())
+				{
+					TArray<TSharedPtr<ISessionInstanceInfo>> SessionInstances;
+					Session->GetInstances(SessionInstances);
+
+					for (const TSharedPtr<ISessionInstanceInfo>& SessionInstance : SessionInstances)
+					{
+						SessionInstance->ExecuteCommand(InCommandStr);
+					}
+				}
+			}
+		}
+	}
+	
+	void FTraceModule::SaveCacheSnapshot()
+	{
+		using namespace FTraceModulePrivate;
+
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+		const FAtomInsightsCacheManager& CacheManager = FCriWareAtomInsightsModule::GetChecked().GetCacheManager();
+
+		if (CacheManager.GetNumUsedChunks() == 0)
+		{
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Cache is empty, nothing to export."));
+			return;
+		}
+
+		const FString FileName = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_AtomInsightsCache.utrace"));
+		const FString FilePath = GetTraceStoreFilePath(FileName);
+
+		if (FilePath.IsEmpty())
+		{
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Failed to determine trace store path for cache snapshot."));
+			return;
+		}
+
+		if (!FAtomInsightsCacheTraceWriter::WriteCacheToFile(CacheManager, FilePath))
+		{
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Failed to write cache snapshot to %s"), *FilePath);
+		}
+#else
+		// Prior to UE5.8 there is no custom Atom cache writer (Epic's own AudioInsights only gained
+		// this in 5.8 too). Fall back to the engine's trace tail-buffer snapshot, the same mechanism
+		// Epic's AudioInsights::SaveTraceSnapshot() uses at this engine version.
+		const FString FileName = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_AtomInsightsCache.utrace"));
+		const FString FilePath = GetTraceStoreFilePath(FileName);
+
+		if (FilePath.IsEmpty())
+		{
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Failed to determine trace store path for cache snapshot."));
+			return;
+		}
+
+#if WITH_EDITOR
+		if (!FTraceAuxiliary::WriteSnapshot(*FilePath))
+		{
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Failed to write cache snapshot to %s"), *FilePath);
+		}
+#else
+		if (!InstanceID.IsValid())
+		{
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Failed to save cache snapshot. InstanceID is invalid."));
+			return;
+		}
+
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+
+		if (!TraceController.IsValid())
+		{
+			UE_LOG(LogCriWareAtomInsights, Warning, TEXT("Failed to save cache snapshot. TraceController is invalid."));
+			return;
+		}
+
+		TraceController->WithInstance(InstanceID, [FilePath](const FTraceStatus& Status, ITraceControllerCommands& Commands)
+		{
+			Commands.SnapshotFile(FilePath);
+		});
+#endif // WITH_EDITOR
+#endif // ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+	}
+
+	ETraceMode FTraceModule::GetTraceMode() const
+	{
+		return CurrentTraceMode;
+	}
 
 	void FTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)
 	{

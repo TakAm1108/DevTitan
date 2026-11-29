@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomSettingsDetails.h"
 
 #include "DetailLayoutBuilder.h"
@@ -141,8 +141,6 @@ void FAtomSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	AtomCategory.AddProperty(PropertyHandle);
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, MaxPitch));
 	AtomCategory.AddProperty(PropertyHandle);
-	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, DistanceFactor));
-	AtomCategory.AddProperty(PropertyHandle);
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, MaxSoundSources));
 	AtomCategory.AddProperty(PropertyHandle);
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, NumReservedSoundSources));
@@ -152,7 +150,7 @@ void FAtomSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, MasterRack));
 	MixGroup.AddPropertyRow(PropertyHandle);
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, SpatializationRack));
-	if (FModuleManager::Get().IsModuleLoaded("CriWareAtomMixer"))
+	if (FAtomRuntime::AreAtomBusEndpointsEnabled())
 	{
 		CustomizeAtomBusProperty(MixGroup, PropertyHandle, LOCTEXT("ParentSpatializationRackName", "Spatialization Bus (Rack)"));
 	}
@@ -166,13 +164,15 @@ void FAtomSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	MixGroup.AddPropertyRow(PropertyHandle);
 	//PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseAtomLink));
 	//MixGroup.AddPropertyRow(PropertyHandle);
-	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseUnrealSoundRenderer));
+	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, AtomAudioRouting));
 	MixGroup.AddPropertyRow(PropertyHandle);
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, DefaultOutputSubmix));
 	MixGroup.AddPropertyRow(PropertyHandle);
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bAllowCenterChannel3DPanning));
 	MixGroup.AddPropertyRow(PropertyHandle);
 	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, DefaultAudioBuses));
+	MixGroup.AddPropertyRow(PropertyHandle);
+	PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCriWareCoreSettings, bUseLegacyAtomRackMixer));
 	MixGroup.AddPropertyRow(PropertyHandle);
 
 	auto& SoundsGroup = AtomCategory.AddGroup("Sounds", LOCTEXT("Sounds", "Sounds"));

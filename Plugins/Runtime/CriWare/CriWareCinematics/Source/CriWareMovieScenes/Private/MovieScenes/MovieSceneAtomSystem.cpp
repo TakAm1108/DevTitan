@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -22,6 +22,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "IMovieScenePlayer.h"
 #include "MovieScene.h"
+#include "Decorations/MovieSceneScalingAnchors.h"
+#include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "MovieSceneTracksComponentTypes.h"
 
 #include "Atom/AtomRuntimeManager.h"
@@ -66,6 +68,53 @@ FAutoConsoleVariableRef CVarPlayAtomWhenPlaybackJumps(
 	bPlayAtomWhenPlaybackJumps,
 	TEXT("Play audio when playback jumps.\n"),
 	ECVF_Default);
+
+static bool bUseTimeDilationToAdjustAtomPlayDurationCVar = true;
+FAutoConsoleVariableRef CVarUseTimeDilationToAdjustAtomPlayDuration(
+	TEXT("Sequencer.Atom.UseTimeDilationToAdjustPlayDuration"),
+	bUseTimeDilationToAdjustAtomPlayDurationCVar,
+	TEXT("Use the effective time dilation to scale the current time of audio.\n"),
+	ECVF_Default);
+
+static int32 AtomScrubWidthMillisecondsCVar = 80;
+FAutoConsoleVariableRef CVarAtomScrubWidthMilliseconds(
+	TEXT("Sequencer.Atom.ScrubWidthMilliseconds"),
+	AtomScrubWidthMillisecondsCVar,
+	TEXT("The time-width of grains (in milliseconds) while scrubbing an audio track.\n"),
+	ECVF_Default);
+
+static bool bEnableAtomGranularScrubbingCVar = true;
+FAutoConsoleVariableRef CVarEnableAtomGranularScrubbing(
+	TEXT("Sequencer.Atom.EnableGranularScrubbing"),
+	bEnableAtomGranularScrubbingCVar,
+	TEXT("Whether or not to use granular scrubbing.\n"),
+	ECVF_Default);
+
+static bool bEnableAtomGranularScrubbingWhileStationaryCVar = true;
+FAutoConsoleVariableRef CVarEnableAtomGranularScrubbingWhileStationary(
+	TEXT("Sequencer.Atom.EnableGranularScrubbingWhileStationary"),
+	bEnableAtomGranularScrubbingWhileStationaryCVar,
+	TEXT("Whether or not to use granular scrubbing while holding the playhead still.\n"),
+	ECVF_Default);
+
+namespace AtomMovieSceneHelpers
+{
+	static float GetSoundDuration(UAtomSoundBase* Sound)
+	{
+		if (Sound)
+		{
+			if (Sound->IsProcedurallyGenerated() || !Sound->IsOneShot())
+			{
+				return ATOM_INDEFINITELY_LOOPING_DURATION;
+			}
+			else
+			{
+				return FMath::Max(0.0f, Sound->GetDuration());
+			}
+		}
+		return 0.0f;
+	}
+}
 
 namespace UE::MovieScene
 {
@@ -267,8 +316,8 @@ namespace UE::MovieScene
 
 			if (
 				(Context.GetStatus() != EMovieScenePlayerStatus::Playing &&
-					Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing &&
-					Context.GetStatus() != EMovieScenePlayerStatus::Stepping)
+				 Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing &&
+				 Context.GetStatus() != EMovieScenePlayerStatus::Stepping)
 				||
 				Context.GetDirection() == EPlayDirection::Backwards)
 			{
@@ -368,8 +417,11 @@ namespace UE::MovieScene
 			// Root Atom track
 			if (BoundObject == nullptr)
 			{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+				const FMovieSceneActorReferenceChannel& AttachActorData = AtomSection->GetAttachActorData();
+#else
 				const FMovieSceneActorReferenceData& AttachActorData = AtomSection->GetAttachActorData();
-
+#endif
 				USceneComponent* AttachComponent = nullptr;
 				FMovieSceneActorReferenceKey AttachKey;
 				AttachActorData.Evaluate(Context.GetTime(), AttachKey);
@@ -431,16 +483,18 @@ namespace UE::MovieScene
 				{
 					UAtomComponent* AtomComponent = EvaluationData->AtomComponent.Get();
 
-					if (AtomComponent && AttachComponent &&
-						(AtomComponent->GetAttachParent() != AttachComponent || AtomComponent->GetAttachSocketName() != AttachKey.SocketName))
+					if (AtomComponent && (AtomComponent->GetAttachParent() != AttachComponent || AtomComponent->GetAttachSocketName() != AttachKey.SocketName))
 					{
 						AtomComponent->AttachToComponent(AttachComponent, FAttachmentTransformRules::KeepRelativeTransform, AttachKey.SocketName);
+					}
+					else if (!AttachComponent && (AtomComponent->GetAttachParent() != AttachComponent || AtomComponent->GetAttachSocketName() != AttachKey.SocketName))
+					{
+						AtomComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
 					}
 
 					EvaluationData->VolumeMultiplier = VolumeMultiplier * AtomSection->EvaluateEasing(Context.GetTime());
 					EvaluationData->PitchMultiplier = PitchMultiplier;
 
-					//EnsureAudioIsPlaying(nullptr, *AtomSection, *EvaluationData, Context, *Player);
 					EnsureAudioIsPlaying(nullptr, InstanceHandle, *AtomSection, *EvaluationData, Context, PlaybackContext);
 				}
 			}
@@ -495,11 +549,19 @@ namespace UE::MovieScene
 			const FMovieSceneContext& Context,
 			UObject* PlaybackContext) const
 		{
+			using FInstanceObjectKey = UMovieSceneAtomSystem::FInstanceObjectKey;
 			using FAtomInputsBySectionKey = UMovieSceneAtomSystem::FAtomInputsBySectionKey;
 			using FAtomComponentInputEvaluationData = UMovieSceneAtomSystem::FAtomComponentInputEvaluationData;
 
 			ensureMsgf(EvaluationData.AtomComponent.IsValid(), TEXT("Trying to evaluate audio track on an invalid audio component"));
 			UAtomComponent& AtomComponent = *EvaluationData.AtomComponent.Get();
+
+			UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+			AWorldSettings* WorldSettings = World ? World->GetWorldSettings() : nullptr;
+
+#if WITH_EDITOR
+			//UScrubbedSound* ScrubbedSound = EvaluationData.ScrubbedSound.Get();
+#endif // WITH_EDITOR
 
 			AtomSystem->PreAnimatedStorage->CachePreAnimatedValue(
 				FCachePreAnimatedValueParams(), &AtomComponent,
@@ -543,25 +605,118 @@ namespace UE::MovieScene
 			}
 
 			FFrameNumber SectionStartFrame = (AtomSection.HasStartFrame() ? AtomSection.GetInclusiveStartFrame() : 0);
-			float SectionStartTimeSeconds = SectionStartFrame / AtomSection.GetTypedOuter<UMovieScene>()->GetTickResolution();
+			
+			// If this audio seciton is a scaling driver (ie, it has the section anchors decoration),
+			//     we need to 'undo' the scaling from the evaluation time and use the scaled section start time
+			FFrameTime EvalTime = Context.GetTime();
+			UMovieSceneSectionAnchorsDecoration* AnchorsDecoration = AtomSection.FindDecoration<UMovieSceneSectionAnchorsDecoration>();
+			if (AnchorsDecoration)
+			{
+				UMovieSceneScalingAnchors* ScalingAnchors = AtomSection.GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneScalingAnchors>();
+				if (const FMovieSceneScalingAnchor* AnchoredStart = ScalingAnchors->GetCurrentAnchors().Find(AnchorsDecoration->StartAnchor))
+				{
+					SectionStartFrame = AnchoredStart->Position;
+					TOptional<FFrameTime> UnwarpedTime = ScalingAnchors->InverseRemapTimeCycled(EvalTime, EvalTime, FInverseTransformTimeParams());
+					if (UnwarpedTime.IsSet())
+					{
+						EvalTime = UnwarpedTime.GetValue();
+					}
+				}
+			}
+
+			float SectionStartTimeSeconds = SectionStartFrame / Context.GetFrameRate();
+
+			float InverseTimeDilation = 1.0f;
+			const bool bUseTimeDilationToAdjustment = (bUseTimeDilationToAdjustAtomPlayDurationCVar && WorldSettings);
+
+			if (bUseTimeDilationToAdjustment)
+			{
+				// Use time dilation to correct the duration so that the sound stops at the correct time.
+				// Without this adjustment, time dialations < 1.0 will incorrectly attempt to play beyond the end of the section.
+				const float EffectiveTimeDilation = WorldSettings->GetEffectiveTimeDilation();
+				if (!FMath::IsNearlyEqual(EffectiveTimeDilation, 0.f))
+				{
+					InverseTimeDilation = (1.0f / EffectiveTimeDilation);
+					SectionStartTimeSeconds *= InverseTimeDilation;
+				}
+			}
 
 			const FFrameNumber AudioStartOffset = AtomSection.GetStartOffset();
 			UAtomSoundBase* Sound = AtomSection.GetSound();
 
-			float AudioTime = (Context.GetTime() / Context.GetFrameRate())
+			float AudioTime = (EvalTime / Context.GetFrameRate()) * InverseTimeDilation
 				- SectionStartTimeSeconds
 				+ (float)Context.GetFrameRate().AsSeconds(AudioStartOffset);
+
 			if (AudioTime >= 0.f && Sound)
 			{
-				const float Duration = Sound ? FMath::Max(0.0f, Sound->GetDuration()) : 0.0f;
-
-				if (!AtomSection.GetLooping() && AudioTime > Duration && Duration != 0.f)
+				if (bUseTimeDilationToAdjustment)
 				{
-					AtomComponent.Stop();
-					return;
+					// Keep track of initial Audio and Context times when sound started playing.
+					if (!(EvaluationData.LastAudioTime.IsSet() && EvaluationData.LastContextTime.IsSet()))
+					{
+						// Store current audio time and current context time
+						EvaluationData.LastAudioTime = AudioTime;
+						EvaluationData.LastContextTime = EvalTime / Context.GetFrameRate();
+					}
+					else
+					{
+						// Get previous AudioTime
+						AudioTime = (EvaluationData.LastAudioTime.GetValue() < AudioTime) ? EvaluationData.LastAudioTime.GetValue() : AudioTime;
+						float CurrContextTime = (EvalTime / Context.GetFrameRate());
+						float PrevContextTime = EvaluationData.LastContextTime.GetValue();
+						PrevContextTime = (PrevContextTime < CurrContextTime) ? PrevContextTime : CurrContextTime;
+
+						// Get Time Delta between previous time in sequencer context and current time, not taking into account dilation.
+						// Add to previous frame's audio time
+						AudioTime += (CurrContextTime - PrevContextTime) * (InverseTimeDilation);
+
+						EvaluationData.LastAudioTime = AudioTime;
+						EvaluationData.LastContextTime = CurrContextTime;
+					}
 				}
 
-				AudioTime = Duration > 0.f ? FMath::Fmod(AudioTime, Duration) : AudioTime;
+				// Procedurally generated sounds don't have a defined duration so when the audio component is done, it's done
+				if (Sound->IsProcedurallyGenerated())
+				{
+					if (Context.GetStatus() == EMovieScenePlayerStatus::Playing)
+					{
+						if (EvaluationData.bAtomComponentHasBeenPlayed && !AtomSection.GetLooping())
+						{
+							// If we're not a looping section and the AC is done, return
+							// otherwise a looping section will restart the sound if it's not playing
+							if (!AtomComponent.IsPlaying())
+							{
+								UE_LOG(LogMovieScene, Verbose, TEXT("Procedural sound Audio Component reached end of playback. Component: %s Sound: %s"), *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound));
+								return;
+							}
+						}
+					}
+					else
+					{
+						EvaluationData.bAtomComponentHasBeenPlayed = false;
+					}
+				}
+				else
+				{
+					const float Duration = AtomMovieSceneHelpers::GetSoundDuration(Sound);
+					if (!AtomSection.GetLooping() && AudioTime > Duration && Duration != 0.f)
+					{
+						// If this is Non-ProcedurallyGenerated audio, and it's not looping then check to see if it needs to be stopped
+						if (AtomComponent.IsPlaying())
+						{
+							UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component reached end of playback. Component: %s Sound: %s"), *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound));
+							AtomComponent.Stop();
+						}
+
+						return;
+					}
+					else
+					{
+						// Wrap AudioTime according to duration for Non-ProcedurallyGenerated audio that is looping
+						AudioTime = Duration > 0.f ? FMath::Fmod(AudioTime, Duration) : AudioTime;
+					}
+				}
 			}
 
 			// If the Atom component is not playing we (may) need a state change. If the Atom component is playing
@@ -571,13 +726,11 @@ namespace UE::MovieScene
 			const bool bSoundNeedsStateChange = AtomComponent.Sound != Sound;
 			bool bSoundNeedsTimeSync = false;
 
-			UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
-
 			// Sync only if there is no time dilation because otherwise the system will constantly resync because audio 
 			// playback is not dilated and will never match the expected playback time.
 			const bool bDoTimeSync =
-				World && World->GetWorldSettings() &&
-				(FMath::IsNearlyEqual(World->GetWorldSettings()->GetEffectiveTimeDilation(), 1.f) ||
+				World && WorldSettings &&
+				(FMath::IsNearlyEqual(WorldSettings->GetEffectiveTimeDilation(), 1.f) ||
 					!bIgnoreAtomSyncDuringWorldTimeDilationCVar);
 
 			if (bDoTimeSync)
@@ -642,12 +795,23 @@ namespace UE::MovieScene
 					}
 				}
 
-				// Only call stop on the sound if it is actually playing. This prevents spamming
-				// stop calls when a sound cue with a duration of zero is played.
-				if (AtomComponent.IsPlaying() || bSoundNeedsTimeSync)
+				// If our sound is currently the scrubbed sound, that means we're actively scrubbing
+				// So we don't need to stop or set the sound again
+				if (Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing)
 				{
-					UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %s sound: %s"), AtomComponent.IsPlaying(), bSoundNeedsTimeSync, *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound));
-					AtomComponent.Stop();
+					// Only call stop on the sound if it is actually playing. This prevents spamming
+					// stop calls when a sound cue with a duration of zero is played.
+					if (AtomComponent.IsPlaying() || bSoundNeedsTimeSync)
+					{
+						UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %s sound: %s"), AtomComponent.IsPlaying(), bSoundNeedsTimeSync, *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound));
+						AtomComponent.Stop();
+
+						UE_LOG(LogMovieScene, Verbose, TEXT("AtomComponent.Stop()"));
+						if (Context.GetStatus() != EMovieScenePlayerStatus::Playing)
+						{
+							EvaluationData.bAtomComponentHasBeenPlayed = false;
+						}
+					}
 				}
 
 				// Only change the sound clip if it has actually changed. This calls Stop internally if needed.
@@ -656,6 +820,7 @@ namespace UE::MovieScene
 					UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component calling SetSound due to new sound. Component: %s OldSound: %s NewSound: %s"), *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound), *GetNameSafe(Sound));
 					AtomComponent.SetSound(Sound);
 				}
+
 #if WITH_EDITOR
 				if (GIsEditor && World != nullptr && !World->IsPlayInEditor())
 				{
@@ -674,35 +839,93 @@ namespace UE::MovieScene
 					AtomComponent.CueFirstBlockIndex = AtomSection.GetBlockIndex();
 
 					UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f sound: %s"), AudioTime, (Context.GetTime() / Context.GetFrameRate()), SectionStartTimeSeconds, AtomComponent.Sound ? AtomComponent.Sound->GetDuration() : 0.0f, (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *GetNameSafe(AtomComponent.Sound));
-					AtomComponent.Play(AudioTime);
+					
+/*#if WITH_EDITOR
+					// We only want to perform granular scrubbing in the narrow case of a non-procedural sound wave
+					// Otherwise, we fallback to simply restarting the sound at the given audio time.
+					UAtomSoundWave* SoundWave = Cast<UAtomSoundWave>(Sound);
+					bool bPerformGranularScrubbing = bEnableAtomGranularScrubbingCVar
+						&& (nullptr != SoundWave)
+						&& !SoundWave->IsProcedurallyGenerated()
+						&& (nullptr != ScrubbedSound)
+						&& Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing;
 
-					// Keep track of when we asked this audio clip to play (in game time) so that we can figure 
-					// out if there's a significant desync in the future.
-					//
-					// The goal is later to compare:
-					//   (NewAudioTime - PreviousAudioTime) and 
-					//   (NewGameTime - PreviousGameTime)
-					//
-					// If their difference is larger than some threshold, we have a desync. NewGameTime and 
-					// NewAudioTime will be known next update, but PreviousGameTime and PreviousAudioTime
-					// are known now. Let's store (-PreviousAudioTime + PreviousGameTime), and we will only 
-					// need to add (NewAudioTime - NewGameTime).
-					if (World)
+					if (bPerformGranularScrubbing)
 					{
-						FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeRawFromWorld(World);
-						if (UseAtomClockForSequencerDesyncCVar && AtomRuntime)
+						// If we're not playing the audio component, then set up the audio component to use the scrubbed sound wave and play it
+						if (!AtomComponent.IsPlaying())
 						{
-							EvaluationData.PartialDesyncComputation = AtomRuntime->GetAtomClock() - AudioTime;
+							ScrubbedSound->SetSoundWave(SoundWave);
+							ScrubbedSound->SetPlayheadTime(AudioTime);
+							float MaxScrubWidthSeconds = 0.001f * (float)AtomScrubWidthMillisecondsCVar;
+							ScrubbedSound->SetGrainDurationRange({ MaxScrubWidthSeconds, 0.05f });
+
+							ScrubbedSound->SetIsScrubbing(true);
+							ScrubbedSound->SetIsScrubbingWhileStationary(bEnableAtomGranularScrubbingWhileStationaryCVar);
+
+							AtomComponent.SetSound(ScrubbedSound);
+							AtomComponent.Play();
 						}
 						else
 						{
-							EvaluationData.PartialDesyncComputation = World->GetAudioTimeSeconds() - AudioTime;
+							// If we're already playing, then just update the playhead time on the scrubbed sound
+							// This will propagate the playhead time to the rendering ISoundGenerator
+							ScrubbedSound->SetPlayheadTime(AudioTime);
+						}
+					}
+					else
+#endif // WITH_EDITOR */
+					{
+/* #if WITH_EDITOR
+						if (ScrubbedSound)
+						{
+							ScrubbedSound->SetIsScrubbing(false);
+						}
+#endif // WITH_EDITOR */
+
+						// Only change the sound clip if it has actually changed. This calls Stop internally if needed.
+						if (AtomComponent.Sound != Sound)
+						{
+							UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component calling SetSound due to new sound. Component: %s OldSound: %s NewSound: %s"), *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound), *GetNameSafe(Sound));
+							AtomComponent.SetSound(Sound);
+						}
+
+						AtomComponent.Play(AudioTime);
+
+						if (Context.GetStatus() == EMovieScenePlayerStatus::Playing)
+						{
+							// Set that we've played an audio component. This is used by procedural sounds who have undefined duration.
+							EvaluationData.bAtomComponentHasBeenPlayed = true;
+						}
+
+						// Keep track of when we asked this audio clip to play (in game time) so that we can figure 
+						// out if there's a significant desync in the future.
+						//
+						// The goal is later to compare:
+						//   (NewAudioTime - PreviousAudioTime) and 
+						//   (NewGameTime - PreviousGameTime)
+						//
+						// If their difference is larger than some threshold, we have a desync. NewGameTime and 
+						// NewAudioTime will be known next update, but PreviousGameTime and PreviousAudioTime
+						// are known now. Let's store (-PreviousAudioTime + PreviousGameTime), and we will only 
+						// need to add (NewAudioTime - NewGameTime).
+						if (World)
+						{
+							FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeRawFromWorld(World);
+							if (UseAtomClockForSequencerDesyncCVar && AtomRuntime)
+							{
+								EvaluationData.PartialDesyncComputation = AtomRuntime->GetAtomClock() - AudioTime;
+							}
+							else
+							{
+								EvaluationData.PartialDesyncComputation = World->GetAudioTimeSeconds() - AudioTime;
+							}
 						}
 					}
 				}
 			}
 
-			if (Context.GetStatus() != EMovieScenePlayerStatus::Playing)
+			if (Context.GetStatus() == EMovieScenePlayerStatus::Stepping || Context.GetStatus() == EMovieScenePlayerStatus::Jumping)
 			{
 				float ScrubDuration = AtomTrackConstants::ScrubDuration;
 				if (FAtomRuntime* AtomRuntime = AtomComponent.GetAtomRuntime())
@@ -830,6 +1053,25 @@ void UMovieSceneAtomSystem::ResetSharedData()
 			AtomComponentForSection.Value.bEvaluatedThisFrame = false;
 		}
 	}
+}
+
+void UMovieSceneAtomSystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+/*#if WITH_EDITOR
+	UMovieSceneAtomSystem* This = CastChecked<UMovieSceneAtomSystem>(InThis);
+	for (auto& ActorPair : This->AtomComponentsByActorKey)
+	{
+		for (auto& SectionPair : ActorPair.Value)
+		{
+			FAtomComponentEvaluationData& EvalData = SectionPair.Value;
+			if (EvalData.ScrubbedSound)
+			{
+				Collector.AddReferencedObject(EvalData.ScrubbedSound);
+			}
+		}
+	}
+#endif*/
 }
 
 void UMovieSceneAtomSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)
@@ -974,6 +1216,8 @@ UMovieSceneAtomSystem::FAtomComponentEvaluationData* UMovieSceneAtomSystem::GetA
 				FAtomComponentEvaluationData MovedData(Pair.Value);
 				Map->Remove(Pair.Key);
 				MovedData.PartialDesyncComputation.Reset();
+				MovedData.LastAudioTime.Reset();
+				MovedData.LastContextTime.Reset();
 				return &Map->Add(DataKey, MovedData);
 			}
 		}
@@ -1043,6 +1287,22 @@ UMovieSceneAtomSystem::FAtomComponentEvaluationData* UMovieSceneAtomSystem::AddB
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &ActorAtomComponentMap.Add(DataKey);
 		ExistingData->AtomComponent = NewComponent;
+		ExistingData->bAtomComponentHasBeenPlayed = false;
+
+/*#if WITH_EDITOR
+		static int32 ScrubSoundCounter = 0;
+		UScrubbedSound* ScrubbedSound = NewObject<UScrubbedSound>(Actor, FName(*FString::Printf(TEXT("ScrubbedSound_Bound_%i"), ScrubSoundCounter++)));
+		if (!ScrubbedSound)
+		{
+			const int32 RowIndex = Section->GetRowIndex();
+			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create scrubbed sound audio track (row %d on %s)."), RowIndex, *ObjectName);
+		}
+		else
+		{
+			ScrubbedSound->SetFlags(RF_Transient);
+			ExistingData->ScrubbedSound = TObjectPtr<UScrubbedSound>(ScrubbedSound);
+		}
+#endif // WITH_EDITOR*/
 	}
 
 	return ExistingData;
@@ -1078,6 +1338,22 @@ UMovieSceneAtomSystem::FAtomComponentEvaluationData* UMovieSceneAtomSystem::AddR
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &RootAtomComponentMap.Add(DataKey);
 		ExistingData->AtomComponent = NewComponent;
+		ExistingData->bAtomComponentHasBeenPlayed = false;
+
+/*#if WITH_EDITOR
+		static int32 ScrubSoundCounter = 0;
+		UScrubbedSound* ScrubbedSound = NewObject<UScrubbedSound>(World->GetCurrentLevel(), FName(*FString::Printf(TEXT("ScrubbedSound_Root_%i"), ScrubSoundCounter++)));
+		if (!ScrubbedSound)
+		{
+			const int32 RowIndex = Section->GetRowIndex();
+			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create scrubbed sound for root audio track (row %d)."), RowIndex);
+		}
+		else
+		{
+			ScrubbedSound->SetFlags(RF_Transient);
+			ExistingData->ScrubbedSound = TObjectPtr<UScrubbedSound>(ScrubbedSound);
+		}
+#endif // WITH_EDITOR*/
 	}
 
 	return ExistingData;
@@ -1094,594 +1370,8 @@ void UMovieSceneAtomSystem::StopSound(FInstanceHandle InstanceHandle, FObjectKey
 			{
 				AtomComponent->Stop();
 			}
+
+			Data->bAtomComponentHasBeenPlayed = false;
 		}
 	}
 }
-
-/*
-
-/// Stop audio from playing 
-struct FStopAtomPreAnimatedToken : IMovieScenePreAnimatedToken
-{
-	static FMovieSceneAnimTypeID GetAnimTypeID()
-	{
-		return TMovieSceneAnimTypeID<FStopAtomPreAnimatedToken>();
-	}
-
-	virtual void RestoreState(UObject& InObject, const UE::MovieScene::FRestoreStateParams& Params) override
-	{
-		UAtomComponent* AtomComponent = CastChecked<UAtomComponent>(&InObject);
-		if (AtomComponent)
-		{
-			AtomComponent->Stop();
-			AtomComponent->DestroyComponent();
-		}
-	}
-
-	struct FProducer : IMovieScenePreAnimatedTokenProducer
-	{
-		virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
-		{
-			return FStopAtomPreAnimatedToken();
-		}
-	};
-};
-
-/// Destroy a transient atom component 
-struct FDestroyAtomPreAnimatedToken : IMovieScenePreAnimatedToken
-{
-	static FMovieSceneAnimTypeID GetAnimTypeID()
-	{
-		return TMovieSceneAnimTypeID<FDestroyAtomPreAnimatedToken>();
-	}
-
-	virtual void RestoreState(UObject& InObject, const UE::MovieScene::FRestoreStateParams& Params) override
-	{
-		UAtomComponent* AtomComponent = CastChecked<UAtomComponent>(&InObject);
-		if (AtomComponent)
-		{
-			AtomComponent->DestroyComponent();
-		}
-	}
-
-	struct FProducer : IMovieScenePreAnimatedTokenProducer
-	{
-		virtual IMovieScenePreAnimatedTokenPtr CacheExistingState(UObject& Object) const override
-		{
-			return FDestroyAtomPreAnimatedToken();
-		}
-	};
-};
-
-struct FCachedAtomTrackData : IPersistentEvaluationData
-{
-	TMap<FName, FMoveSceneAtomTriggerState> TriggerStateMap;
-
-	TMap<FObjectKey, TMap<FObjectKey, TWeakObjectPtr<UAtomComponent>>> AtomComponentsByActorKey;
-
-	FCachedAtomTrackData()
-	{
-		// Create the container for root tracks, which do not have an actor to attach to
-		AtomComponentsByActorKey.Add(FObjectKey(), TMap<FObjectKey, TWeakObjectPtr<UAtomComponent>>());
-	}
-
-	/// Set whenever we ask the atom component to start playing a sound. Used to detect desyncs caused when Sequencer evaluates at more-than-real-time. 
-	TMap<TWeakObjectPtr<UAtomComponent>, float> SoundLastPlayedAtTime;
-
-	UAtomComponent* GetAtomComponent(FObjectKey ActorKey, FObjectKey SectionKey)
-	{
-		if (TMap<FObjectKey, TWeakObjectPtr<UAtomComponent>>* Map = AtomComponentsByActorKey.Find(ActorKey))
-		{
-			// First, check for an exact match for this section
-			TWeakObjectPtr<UAtomComponent> ExistingComponentPtr = Map->FindRef(SectionKey);
-			if (ExistingComponentPtr.IsValid())
-			{
-				return ExistingComponentPtr.Get();
-			}
-
-			// If no exact match, check for any AtomComponent that isn't busy
-			for (TPair<FObjectKey, TWeakObjectPtr<UAtomComponent >> Pair : *Map)
-			{
-				UAtomComponent* ExistingComponent = Map->FindRef(Pair.Key).Get();
-				if (ExistingComponent && !ExistingComponent->IsPlaying())
-				{
-					// Replace this entry with the new SectionKey to claim it
-					Map->Remove(Pair.Key);
-					Map->Add(SectionKey, ExistingComponent);
-					return ExistingComponent;
-				}
-			}
-		}
-
-		return nullptr;
-	}
-
-	// Only to be called on the game thread 
-	UAtomComponent* AddAtomComponentForRow(int32 RowIndex, FObjectKey SectionKey, UObject& PrincipalObject, IMovieScenePlayer& Player)
-	{
-		FObjectKey ObjectKey(&PrincipalObject);
-
-		if (!AtomComponentsByActorKey.Contains(ObjectKey))
-		{
-			AtomComponentsByActorKey.Add(ObjectKey, TMap<FObjectKey, TWeakObjectPtr<UAtomComponent>>());
-		}
-
-		UAtomComponent* ExistingComponent = GetAtomComponent(ObjectKey, SectionKey);
-		if (!ExistingComponent)
-		{
-			UAtomSoundSimple* TempPlaybackAtomCue = NewObject<UAtomSoundSimple>();
-
-			AActor* Actor = nullptr;
-			USceneComponent* SceneComponent = nullptr;
-			FString ObjectName;
-
-			if (PrincipalObject.IsA<AActor>())
-			{
-				Actor = Cast<AActor>(&PrincipalObject);
-				SceneComponent = Actor->GetRootComponent();
-				ObjectName =
-#if WITH_EDITOR
-					Actor->GetActorLabel();
-#else
-					Actor->GetName();
-#endif
-			}
-			else if (PrincipalObject.IsA<UActorComponent>())
-			{
-				UActorComponent* ActorComponent = Cast<UActorComponent>(&PrincipalObject);
-				Actor = ActorComponent->GetOwner();
-				SceneComponent = Cast<USceneComponent>(ActorComponent);
-				ObjectName = ActorComponent->GetName();
-			}
-
-			if (!Actor || !SceneComponent)
-			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Failed to find scene component for spatialized atom track (row %d)."), RowIndex);
-				return nullptr;
-			}
-
-			FAtomRuntime::FCreateComponentParams Params(Actor->GetWorld(), Actor);
-			ExistingComponent = FAtomRuntime::CreateComponent(TempPlaybackAtomCue, Params);
-
-			if (!ExistingComponent)
-			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Failed to create atom component for spatialized atom track (row %d on %s)."), RowIndex, *ObjectName);
-				return nullptr;
-			}
-
-			Player.SavePreAnimatedState(*ExistingComponent, FMovieSceneAnimTypeID::Unique(), FDestroyAtomPreAnimatedToken::FProducer());
-
-			AtomComponentsByActorKey[ObjectKey].Add(SectionKey, ExistingComponent);
-
-			ExistingComponent->SetFlags(RF_Transient);
-			ExistingComponent->AttachToComponent(SceneComponent, FAttachmentTransformRules::KeepRelativeTransform);
-		}
-
-		return ExistingComponent;
-	}
-
-	// Only to be called on the game thread 
-	UAtomComponent* AddRootAtomComponentForRow(int32 RowIndex, FObjectKey SectionKey, UWorld* World, IMovieScenePlayer& Player, const UMovieSceneAtomSection* AtomSection)
-	{
-		UAtomComponent* ExistingComponent = GetAtomComponent(FObjectKey(), SectionKey);
-		
-		if (!ExistingComponent || !ExistingComponent->IsA(AtomSection->GetAtomComponentClass()))
-		{
-			UAtomSoundSimple* TempPlaybackAtomCue = NewObject<UAtomSoundSimple>();
-			FAtomRuntime::FCreateComponentParams Params(World);
-			Params.AtomComponentClass = AtomSection->GetAtomComponentClass();
-
-			ExistingComponent = FAtomRuntime::CreateComponent(TempPlaybackAtomCue, Params);
-
-			if (!ExistingComponent)
-			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Failed to create audio component for root audio track (row %d)."), RowIndex);
-				return nullptr;
-			}
-
-			Player.SavePreAnimatedState(*ExistingComponent, FMovieSceneAnimTypeID::Unique(), FDestroyAtomPreAnimatedToken::FProducer());
-			
-			ExistingComponent->SetFlags(RF_Transient);
-
-			AtomComponentsByActorKey[FObjectKey()].Add(SectionKey, ExistingComponent);
-		}
-
-		return ExistingComponent;
-	}
-
-	void StopAllSounds()
-	{
-		for (TPair<FObjectKey, TMap<FObjectKey, TWeakObjectPtr<UAtomComponent>>>& Map : AtomComponentsByActorKey)
-		{
-			for (TPair<FObjectKey, TWeakObjectPtr<UAtomComponent>>& Pair : Map.Value)
-			{
-				if (UAtomComponent* AtomComponent = Pair.Value.Get())
-				{
-					AtomComponent->Stop();
-				}
-			}
-		}
-	}
-};
-
-struct FAtomSectionExecutionToken : IMovieSceneExecutionToken
-{
-	FAtomSectionExecutionToken(const UMovieSceneAtomSection* InAtomSection)
-		: AtomSection(InAtomSection), SectionKey(InAtomSection)
-	{}
-
-	virtual void Execute(const FMovieSceneContext& Context, const FMovieSceneEvaluationOperand& Operand, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player)
-	{
-		FCachedAtomTrackData& TrackData = PersistentData.GetOrAddTrackData<FCachedAtomTrackData>();
-
-		// If the status says we jumped, we always stop all sounds, then allow them to be played again naturally below if status == Playing (for example)
-		if (Context.HasJumped())
-		{
-			TrackData.StopAllSounds();
-		}
-
-		if ((Context.GetStatus() != EMovieScenePlayerStatus::Playing && Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing && Context.GetStatus() != EMovieScenePlayerStatus::Stepping) || Context.GetDirection() == EPlayDirection::Backwards)
-		{
-			// stopped, recording, etc
-			TrackData.StopAllSounds();
-		}
-
-		// Root atom track
-		else if (!Operand.ObjectBindingID.IsValid())
-		{
-			UObject* PlaybackContext = Player.GetPlaybackContext();
-
-			const FMovieSceneActorReferenceData& AttachActorData = AtomSection->GetAttachActorData();
-
-			USceneComponent* AttachComponent = nullptr;
-			FMovieSceneActorReferenceKey AttachKey;
-			AttachActorData.Evaluate(Context.GetTime(), AttachKey);
-			FMovieSceneObjectBindingID AttachBindingID = AttachKey.Object;
-			if (AttachBindingID.IsValid())
-			{
-				// If the transform is set, otherwise use the bound actor's transform
-				for (TWeakObjectPtr<> WeakObject : AttachBindingID.ResolveBoundObjects(Operand.SequenceID, Player))
-				{
-					AActor* AttachActor = Cast<AActor>(WeakObject.Get());
-					if (AttachActor)
-					{
-						AttachComponent = AtomSection->GetAttachComponent(AttachActor, AttachKey);
-					}
-					if (AttachComponent)
-					{
-						break;
-					}
-				}
-			}
-
-			UAtomComponent* AtomComponent = TrackData.GetAtomComponent(FObjectKey(), SectionKey);
-			if (!AtomComponent)
-			{
-				// Initialize the sound
-				AtomComponent = TrackData.AddRootAtomComponentForRow(AtomSection->GetRowIndex(), SectionKey, PlaybackContext ? PlaybackContext->GetWorld() : nullptr, Player, AtomSection);
-
-				if (AtomComponent)
-				{
-					
-					//if (AtomSection->GetOnQueueSubtitles().IsBound())
-					//{
-					//	AtomComponent->OnQueueSubtitles = AtomSection->GetOnQueueSubtitles();
-					//}
-					
-					if (AtomSection->GetOnAtomSoundFinished().IsBound())
-					{
-						AtomComponent->OnAtomSoundFinished = AtomSection->GetOnAtomSoundFinished();
-					}
-					if (AtomSection->GetOnAtomSoundPlaybackPercent().IsBound())
-					{
-						AtomComponent->OnAtomSoundPlaybackPercent = AtomSection->GetOnAtomSoundPlaybackPercent();
-					}
-				}
-			}
-
-			if (AtomComponent)
-			{
-				if (AttachComponent && (AtomComponent->GetAttachParent() != AttachComponent || AtomComponent->GetAttachSocketName() != AttachKey.SocketName))
-				{
-					AtomComponent->AttachToComponent(AttachComponent, FAttachmentTransformRules::KeepRelativeTransform, AttachKey.SocketName);
-				}
-
-				EnsureAtomIsPlaying(*AtomComponent, PersistentData, Context, AtomComponent->GetAttachParent() != nullptr, Player);
-			}
-		}
-
-		// Object binding atom track
-		else
-		{
-			for (TWeakObjectPtr<> Object : Player.FindBoundObjects(Operand))
-			{
-				UAtomComponent* AtomComponent = TrackData.GetAtomComponent(Object.Get(), SectionKey);
-				if (!AtomComponent)
-				{
-					// Initialize the sound
-					AtomComponent = TrackData.AddAtomComponentForRow(AtomSection->GetRowIndex(), SectionKey, *Object.Get(), Player);
-
-					if (AtomComponent)
-					{
-						
-						//if (AtomSection->GetOnQueueSubtitles().IsBound())
-						//{
-						//	AtomComponent->OnQueueSubtitles = AtomSection->GetOnQueueSubtitles();
-						//}
-						
-						if (AtomSection->GetOnAtomSoundFinished().IsBound())
-						{
-							AtomComponent->OnAtomSoundFinished = AtomSection->GetOnAtomSoundFinished();
-						}
-						if (AtomSection->GetOnAtomSoundPlaybackPercent().IsBound())
-						{
-							AtomComponent->OnAtomSoundPlaybackPercent = AtomSection->GetOnAtomSoundPlaybackPercent();
-						}
-					}
-				}
-				
-				if (AtomComponent)
-				{
-					EnsureAtomIsPlaying(*AtomComponent, PersistentData, Context, true, Player);
-				}
-			}
-		}
-	}
-
-	// Helper template to pair channel evaluation and parameter application.
-	//template<typename ChannelType, typename ValueType>
-	//void EvaluateAllAndSetParameters(IAudioParameterControllerInterface& InParamaterInterface, const FFrameTime& InTime) const
-	//{
-	//	AtomSection->ForEachInput([&InParamaterInterface, &InTime](FName InName, const ChannelType& InChannel)
-	//	{
-	//		using namespace UE::MovieScene;
-	//		ValueType OutValue{};
-	//		if (EvaluateChannel(&InChannel, InTime, OutValue))
-	//		{
-	//			InParamaterInterface.SetParameter(InName, MoveTempIfPossible(OutValue));
-	//		}
-	//	});
-	//}
-	//
-	//void EvaluateAllAndFireTriggers(IAudioParameterControllerInterface& InParamaterInterface, const FMovieSceneContext& InContext, FCachedAtomTrackData& InPersistentData) const
-	//{
-	//	AtomSection->ForEachInput([&InParamaterInterface, &InContext, &InPersistentData](FName InName, const FMovieSceneAtomTriggerChannel& InChannel)
-	//	{
-	//		bool OutValue = false;
-	//		FMoveSceneAtomTriggerState& TriggerState = InPersistentData.TriggerStateMap.FindOrAdd(InName);
-	//		if (InChannel.EvaluatePossibleTriggers(InContext, TriggerState, OutValue))
-	//		{
-	//			if (OutValue)
-	//			{
-	//				InParamaterInterface.SetTriggerParameter(InName);
-	//			}
-	//		}
-	//	});
-	//}
-	
-	void EnsureAtomIsPlaying(UAtomComponent& AtomComponent, FPersistentEvaluationData& PersistentData, const FMovieSceneContext& Context, bool bAllowSpatialization, IMovieScenePlayer& Player) const
-	{
-		Player.SavePreAnimatedState(AtomComponent, FStopAtomPreAnimatedToken::GetAnimTypeID(), FStopAtomPreAnimatedToken::FProducer());
-
-		float AudioVolume = 1.f;
-		AtomSection->GetSoundVolumeChannel().Evaluate(Context.GetTime(), AudioVolume);
-		AudioVolume = AudioVolume * AtomSection->EvaluateEasing(Context.GetTime());
-		if (AtomComponent.VolumeMultiplier != AudioVolume)
-		{
-			AtomComponent.SetVolumeMultiplier(AudioVolume);
-		}
-
-		float PitchMultiplier = 1.f;
-		AtomSection->GetPitchMultiplierChannel().Evaluate(Context.GetTime(), PitchMultiplier);
-		if (AtomComponent.PitchMultiplier != PitchMultiplier)
-		{
-			AtomComponent.SetPitchMultiplier(PitchMultiplier);
-		}
-
-		//AtomComponent.bSuppressSubtitles = AtomSection->GetSuppressSubtitles();
-
-		//Evaluate inputs and apply the params.
-		//EvaluateAllAndSetParameters<FMovieSceneFloatChannel, float>(AtomComponent, Context.GetTime());
-		//EvaluateAllAndSetParameters<FMovieSceneBoolChannel, bool>(AtomComponent, Context.GetTime());
-		//EvaluateAllAndSetParameters<FMovieSceneIntegerChannel, int32>(AtomComponent, Context.GetTime());
-		//EvaluateAllAndSetParameters<FMovieSceneStringChannel, FString>(AtomComponent, Context.GetTime());
-
-		TArray<FAisacControlAndCurve> AisacControlsAndCurves = AtomSection->GetAisacControlsAndCurves();
-		for (auto ScalarParameterNamesAndCurve : AisacControlsAndCurves)
-		{
-			float AisacValue = 0.0f;
-			ScalarParameterNamesAndCurve.ParameterCurve.Evaluate(Context.GetTime(), AisacValue);
-
-			FAtomAisacControl ControlParam;
-			ControlParam.Name = ScalarParameterNamesAndCurve.ParameterName;
-			ControlParam.ID = -1; // TODO id -> name function 
-
-			AtomComponent.SetAisacControlValue(ControlParam, AisacValue);
-		}
-
-		float SectionStartTimeSeconds = (AtomSection->HasStartFrame() ? AtomSection->GetInclusiveStartFrame() : 0) / AtomSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
-
-		FCachedAtomTrackData& TrackData = PersistentData.GetOrAddTrackData<FCachedAtomTrackData>();
-		const FFrameNumber AudioStartOffset = AtomSection->GetStartOffset();
-		UAtomSoundBase* Sound = AtomSection->GetSound();
-
-		float AudioTime = (Context.GetTime() / Context.GetFrameRate()) - SectionStartTimeSeconds + (float)Context.GetFrameRate().AsSeconds(AudioStartOffset);
-		if (AudioTime >= 0.f && Sound)
-		{
-			const float Duration = Sound->GetDuration();
-			//const float Duration = MovieSceneHelpers::GetSoundDuration(Sound);
-
-			if (!AtomSection->GetLooping() && AudioTime > Duration && Duration != 0.f)
-			{
-				AtomComponent.Stop();
-				return;
-			}
-
-			AudioTime = Duration > 0.f ? FMath::Fmod(AudioTime, Duration) : AudioTime;
-		}
-
-		// If the atom component is not playing we (may) need a state change. If the atom component is playing
-		// the wrong sound then we need a state change. If the audio playback time is significantly out of sync 
-		// with the desired time then we need a state change.
-		bool bSoundNeedsStateChange = !AtomComponent.IsPlaying() || AtomComponent.Sound != Sound;
-		bool bSoundNeedsTimeSync = false;
-
-		UObject* PlaybackContext = Player.GetPlaybackContext();
-		UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
-
-		// Sync only if there is no time dilation because otherwise the system will constantly resync because audio 
-		// playback is not dilated and will never match the expected playback time.
-		const bool bDoTimeSync =
-			World && World->GetWorldSettings() &&
-			(FMath::IsNearlyEqual(World->GetWorldSettings()->GetEffectiveTimeDilation(), 1.f) ||
-				!bIgnoreAtomSyncDuringWorldTimeDilationCVar);
-
-		if (bDoTimeSync)
-		{
-			float CurrentGameTime = 0.0f;
-
-			FAtomRuntime* AtomRuntime = World ? FAtomRuntimeManager::GetAtomRuntimeRawFromWorld(World) : nullptr;
-			if (UseAtomClockForSequencerDesyncCVar && AtomRuntime)
-			{
-				CurrentGameTime = AtomRuntime->GetAtomClock();
-			}
-			else
-			{
-				CurrentGameTime = World ? World->GetAudioTimeSeconds() : 0.f;
-			}
-
-			// This tells us how much time has passed in the game world (and thus, reasonably, the audio playback)
-			// so if we calculate that we should be playing say, 15s into the section during evaluation, but
-			// we're only 5s since the last Play call, then we know we're out of sync. 
-			if (TrackData.SoundLastPlayedAtTime.Contains(&AtomComponent))
-			{
-				float SoundLastPlayedAtTime = TrackData.SoundLastPlayedAtTime[&AtomComponent];
-
-				float GameTimeDelta = CurrentGameTime - SoundLastPlayedAtTime;
-				if (!FMath::IsNearlyZero(MaxSequenceAtomDesyncToleranceCVar) && FMath::Abs(GameTimeDelta - AudioTime) > MaxSequenceAtomDesyncToleranceCVar)
-				{
-					UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component detected a significant mismatch in (assumed) playback time versus the desired time. Time since last play call: %6.2f(s) Desired Time: %6.2f(s). Component: %s sound: %s"), GameTimeDelta, AudioTime, *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound));
-					bSoundNeedsTimeSync = true;
-				}
-			}
-		}
-
-		if (bSoundNeedsStateChange || bSoundNeedsTimeSync)
-		{
-			AtomComponent.bAllowSpatialization = bAllowSpatialization;
-
-			if (AtomSection->GetOverrideAttenuation())
-			{
-				AtomComponent.AttenuationSettings = AtomSection->GetAttenuationSettings();
-				if (!AtomComponent.AttenuationSettings)
-				{
-					AtomComponent.AttenuationOverrides = AtomSection->GetAttenuationOverrides();
-				}
-			}
-
-
-			// Call stop sound only if it's actually playing. 
-			// This prevents the stop instruction from being called continuously when a sound cue with zero spawn time is playing.
-			if (AtomComponent.IsPlaying() || bSoundNeedsTimeSync)
-			{
-				UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %s sound: %s"), AtomComponent.IsPlaying(), bSoundNeedsTimeSync, *AtomComponent.GetName(), *AtomComponent.Sound->GetName());
-				AtomComponent.Stop();
-			}
-
-			// Only change if the sound clip actually changed. Calls Stop internally when necessary.
-			if (AtomComponent.Sound != Sound)
-			{
-				UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component calling SetSound due to new sound. Component: %s OldSound: %s NewSound: %s"), *AtomComponent.GetName(), *GetNameSafe(AtomComponent.Sound), *AtomComponent.Sound->GetName());
-				AtomComponent.SetSound(Sound);
-			}
-#if WITH_EDITOR
-			if (GIsEditor && World != nullptr && !World->IsPlayInEditor())
-			{
-				AtomComponent.bIsUISound = true;
-				AtomComponent.bIsPreviewSound = true;
-			}
-			else
-#endif // WITH_EDITOR
-			{
-				AtomComponent.bIsUISound = false;
-			}
-
-			if (AudioTime >= 0.f)
-			{
-				AtomComponent.CueSelectors = AtomSection->GetSelectorLabels();
-				AtomComponent.CueFirstBlockIndex = AtomSection->GetBlockIndex();
-
-				UE_LOG(LogMovieScene, Verbose, TEXT("Atom Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f sound: %s"), AudioTime, (Context.GetTime() / Context.GetFrameRate()), SectionStartTimeSeconds, AtomComponent.Sound->GetDuration(), (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *AtomComponent.Sound->GetName());
-				AtomComponent.Play(AudioTime);
-
-				// Keep track of when we asked this audio clip to play (in game time) so that we can figure out if there's a significant desync in the future.
-				if (World)
-				{
-					if (!TrackData.SoundLastPlayedAtTime.Contains(&AtomComponent))
-					{
-						TrackData.SoundLastPlayedAtTime.Add(&AtomComponent);
-					}
-
-					FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeRawFromWorld(World);
-					if (UseAtomClockForSequencerDesyncCVar && AtomRuntime)
-					{
-						TrackData.SoundLastPlayedAtTime[&AtomComponent] = AtomRuntime->GetAtomClock() - AudioTime;
-					}
-					else
-					{
-						TrackData.SoundLastPlayedAtTime[&AtomComponent] = World->GetAudioTimeSeconds() - AudioTime;
-					}
-				}
-			}
-		}
-
-		if (Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing || Context.GetStatus() == EMovieScenePlayerStatus::Stepping)
-		{
-			// While scrubbing, play the sound for a short time and then cut it.
-			//AtomComponent.StopDelayed(AtomTrackConstants::ScrubDuration);
-			AtomComponent.Stop();
-		}
-
-		//if (AtomComponent.IsPlaying())
-		//{
-		//	EvaluateAllAndFireTriggers(AtomComponent, Context, TrackData);
-		//}
-
-		if (bAllowSpatialization)
-		{
-			if (FAtomRuntime* AtomRuntime = AtomComponent.GetAtomRuntime())
-			{
-				DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.MovieSceneUpdateAtomTransform"), STAT_MovieSceneUpdateAtomTransform, STATGROUP_TaskGraphTasks);
-				AtomRuntime->SendCommandToActiveSounds(AtomComponent.GetAtomComponentID(), [ActorTransform = AtomComponent.GetComponentTransform()](FAtomActiveSound& ActiveSound)
-				{
-					ActiveSound.bLocationDefined = true;
-					ActiveSound.Transform = ActorTransform;
-				}, GET_STATID(STAT_MovieSceneUpdateAtomTransform));
-			}
-		}
-	}
-
-	const UMovieSceneAtomSection* AtomSection;
-	FObjectKey SectionKey;
-};
-
-FMovieSceneAtomSectionTemplate::FMovieSceneAtomSectionTemplate()
-	: AtomSection()
-{
-}
-
-FMovieSceneAtomSectionTemplate::FMovieSceneAtomSectionTemplate(const UMovieSceneAtomSection& Section)
-	: AtomSection(&Section)
-{
-}
-
-void FMovieSceneAtomSectionTemplate::Evaluate(const FMovieSceneEvaluationOperand& Operand, const FMovieSceneContext& Context, const FPersistentEvaluationData& PersistentData, FMovieSceneExecutionTokens& ExecutionTokens) const
-{
-	MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_AtomTrack_Evaluate)
-
-	if (GEngine && GEngine->UseSound() && Context.GetStatus() != EMovieScenePlayerStatus::Jumping)
-	{
-		ExecutionTokens.Add(FAtomSectionExecutionToken(AtomSection));
-	}
-}
-*/

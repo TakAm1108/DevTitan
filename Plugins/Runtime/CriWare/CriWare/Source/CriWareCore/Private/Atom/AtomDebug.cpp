@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -15,6 +15,7 @@
 #include "CanvasTypes.h"
 #include "Components/AudioComponent.h"
 #include "DrawDebugHelpers.h"
+#include "ViewportClient.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
 #include "Engine/Canvas.h"
@@ -26,6 +27,7 @@
 #include "Misc/Parse.h"
 #include "Serialization/Archive.h"
 #include "UnrealEngine.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 #include "CriWareCoreSettings.h"
 #include "CriWare.h"
@@ -55,6 +57,167 @@
 #include "UnrealClient.h"
 #endif // WITH_EDITOR
 
+#if ENABLE_DRAW_DEBUG
+
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 7
+ // DrawDebugCircleArc with Rotation argument is not available in UE5.6 and earlier.
+static void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radius, const FQuat& Rotation, float AngleWidth, int32 Segments, const FColor& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
+{
+	Segments = FMath::Max(Segments, 4);
+	const float AngleStep = AngleWidth / static_cast<float>(Segments) * 2.0f;
+
+	const FVector AxisX = Rotation.Vector();
+	const FVector AxisY = Rotation.GetAxisY();
+
+	float Angle = -AngleWidth;
+	FVector PrevVertex = Center + Radius * (AxisX * FMath::Cos(Angle) + AxisY * FMath::Sin(Angle));
+
+	while (Segments--)
+	{
+		Angle += AngleStep;
+		const FVector NextVertex = Center + Radius * (AxisX * FMath::Cos(Angle) + AxisY * FMath::Sin(Angle));
+		DrawDebugLine(InWorld, PrevVertex, NextVertex, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+		PrevVertex = NextVertex;
+	}
+}
+#endif
+
+void DrawDebugRoundedBox(const UWorld* InWorld, FVector const& Center, FVector const& Extent, const FQuat& Rotation, float Radius, int32 Segments, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
+{
+	if (Radius > 0.0f)
+	{
+		const double Signs[] = { 1.0, -1.0 };
+		const FTransform M(Rotation, Center);
+		const FVector Inner = Extent - Radius;
+
+		// edge rectangles
+		for (double Sign : Signs)
+		{
+			// draw rectangles centered on each edge
+			DrawDebugBox(InWorld, M.TransformPosition(FVector(Sign * Extent.X, 0, 0)), FVector(0, Inner.Y, Inner.Z), Rotation, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+			DrawDebugBox(InWorld, M.TransformPosition(FVector(0, Sign * Extent.Y, 0)), FVector(Inner.X, 0, Inner.Z), Rotation, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+			DrawDebugBox(InWorld, M.TransformPosition(FVector(0, 0, Sign * Extent.Z)), FVector(Inner.X, Inner.Y, 0), Rotation, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+		}
+
+		// corner arcs
+		for (double Sx : Signs)
+		{
+			for (double Sy : Signs)
+			{
+				for (double Sz : Signs)
+				{
+					// Compute corner position
+					const FVector CornerLocal = FVector(Sx * Inner.X, Sy * Inner.Y, Sz * Inner.Z);
+					const FVector Corner = M.TransformPosition(CornerLocal);
+					// Draw three quarter-arcs per corner using the sign-adjusted axes.
+					DrawDebugCircleArc(InWorld, Corner, Radius, Rotation * FRotator(0.0, Sy * 90.0, Sz * 90.0).Quaternion() * FQuat(FVector::UpVector, -UE_HALF_PI * 0.5),			 UE_HALF_PI * 0.5, Segments, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+					DrawDebugCircleArc(InWorld, Corner, Radius, Rotation * FRotator(0.0, Sy * 90.0, 0.0).Quaternion()		* FQuat(FVector::UpVector, -UE_HALF_PI * 0.5 * Sx * Sy), UE_HALF_PI * 0.5, Segments, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+					DrawDebugCircleArc(InWorld, Corner, Radius, Rotation * FRotator(Sz * 90.0, Sy * 90.0, 0.0).Quaternion() * FQuat(FVector::UpVector, -UE_HALF_PI * 0.5 * Sx * Sy), UE_HALF_PI * 0.5, Segments, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+				}
+			}
+		}
+	}
+	else
+	{
+		DrawDebugBox(InWorld, Center, Extent, Rotation, Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
+	}
+}
+
+void DrawDebugConeArc(const UWorld* InWorld, TArray<FVector>& Verts, FVector const& Origin, FQuat const& Rotation, float Length, float ConeAngle, float ArcAngle, int32 NumSides, FColor const& DrawColor, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
+{
+	static const float MaxAngle = UE_PI;
+	const float ClampedConeAngle = FMath::Clamp(ConeAngle, 0.001f, MaxAngle);
+	const float SinClampedConeAngle = FMath::Sin(ClampedConeAngle);
+	const float CosClampedConeAngle = FMath::Cos(ClampedConeAngle);
+	const FVector ConeDirection(1, 0, 0);
+	const FVector ConeUpVector(0, 1, 0);
+	const FVector ConeLeftVector(0, 0, 1);
+
+	Verts.AddUninitialized(NumSides);
+
+	if (ArcAngle < UE_TWO_PI)
+	{
+		for (int32 i = 0; i < Verts.Num(); ++i)
+		{
+			const float Theta = static_cast<float>((ArcAngle * i) / (Verts.Num() - 1));
+			Verts[i] = (ConeDirection * (Length * CosClampedConeAngle)) +
+				((SinClampedConeAngle * Length * FMath::Cos(Theta)) * ConeUpVector) +
+				((SinClampedConeAngle * Length * FMath::Sin(Theta)) * ConeLeftVector);
+		}
+	}
+	else // full circle
+	{
+		for (int32 i = 0; i < Verts.Num(); ++i)
+		{
+			const float Theta = static_cast<float>((UE_TWO_PI * i) / Verts.Num());
+			Verts[i] = (ConeDirection * (Length * CosClampedConeAngle)) +
+				((SinClampedConeAngle * Length * FMath::Cos(Theta)) * ConeUpVector) +
+				((SinClampedConeAngle * Length * FMath::Sin(Theta)) * ConeLeftVector);
+		}
+	}
+
+	const FTransform Transform = FTransform(Rotation, Origin);
+
+	// Transform to world space.
+	for (int32 i = 0; i < Verts.Num(); ++i)
+	{
+		Verts[i] = Transform.TransformPosition(Verts[i]);
+	}
+
+	// Draw spokes.
+	for (int32 i = 0; i < Verts.Num(); ++i)
+	{
+		DrawDebugLine(InWorld, Transform.GetLocation(), Verts[i], DrawColor, bPersistentLines, LifeTime, DepthPriority, Thickness);
+	}
+
+	// Draw rim.
+	for (int32 i = 0; i < Verts.Num() - 1; ++i)
+	{
+		DrawDebugLine(InWorld, Verts[i], Verts[i + 1], DrawColor, bPersistentLines, LifeTime, DepthPriority, Thickness);
+	}
+
+	if (ArcAngle >= UE_TWO_PI)
+	{
+		DrawDebugLine(InWorld, Verts[Verts.Num() - 1], Verts[0], DrawColor, bPersistentLines, LifeTime, DepthPriority, Thickness);
+	}
+}
+
+void DrawDebugBoxRoundedCone(const UWorld* InWorld, FVector const& Origin, FQuat const& Rotation, float Width, float Height, float Length, float ConeAngle, int32 NumSides, FColor const& DrawColor, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
+{
+	DrawDebugBox(InWorld, Origin, FVector(0, Width * 0.5, Height * 0.5), Rotation, DrawColor, bPersistentLines, LifeTime, DepthPriority, Thickness);
+
+	TArray<FVector> Rects;
+
+	double Angle = 0.0;
+	const FVector E[4] = {
+		{ 0.0, Width * 0.5, Height * 0.5 },
+		{ 0.0, -Width * 0.5, Height * 0.5 },
+		{ 0.0, -Width * 0.5, -Height * 0.5 },
+		{ 0.0, Width * 0.5, -Height * 0.5 }
+	};
+
+	for (int i = 0; i < 4; ++i)
+	{
+		TArray<FVector> Verts;
+		FVector CornerOrigin = FTransform(Rotation, Origin).TransformPosition(E[i]);
+		FQuat CornerRotation = Rotation * FQuat(FVector::ForwardVector, Angle);
+
+		DrawDebugConeArc(InWorld, Verts, CornerOrigin, CornerRotation, Length, ConeAngle, UE_HALF_PI, NumSides / 4, DrawColor, bPersistentLines, LifeTime, DepthPriority, Thickness);
+		Rects.Add(Verts[0]);
+		Rects.Add(Verts.Last());
+
+		//DrawDebugCone(InWorld, CornerOrigin, Direction, Length, ConeAngle, ConeAngle, NumSides, DrawColor, bPersistentLines, LifeTime, DepthPriority, Thickness);
+
+		Angle += UE_HALF_PI;
+	}
+
+	for (int i = 1; i < Rects.Num(); i += 2)
+	{
+		DrawDebugLine(InWorld, Rects[i], Rects[(i + 1) % Rects.Num()], DrawColor, bPersistentLines, LifeTime, DepthPriority, Thickness);
+	}
+}
+
+#endif // ENABLE_DRAW_DEBUG
 
 #ifndef ENABLE_ATOM_DEBUG
 #error "Please define ENABLE_ATOM_DEBUG"
@@ -1012,6 +1175,11 @@ namespace Atom
 		GetDebugSoloMuteStateX(Name, DebugNames.SoloSoundCue, DebugNames.MuteSoundCue, bOutIsSoloed, bOutIsMuted, OutReason);
 	}
 
+	void FAtomDebugger::QuerySoloMuteBus(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const
+	{
+		GetDebugSoloMuteStateX(Name, DebugNames.SoloBus, DebugNames.MuteBus, bOutIsSoloed, bOutIsMuted, OutReason);
+	}
+
 	void FAtomDebugger::SetNameArray(FName InName, TArray<FName>& InNameArray, bool bOnOff)
 	{
 		ExecuteCmdOnAtomThread([InName, &InNameArray, bOnOff]
@@ -1258,7 +1426,7 @@ namespace Atom
 				{
 					for (FAtomPlaybackInstance* PlaybackInstance : ThisSoundsPlaybackInstances)
 					{
-						DisplayValue = FMath::Max(DisplayValue, PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume());
+						DisplayValue = FMath::Max(DisplayValue, PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume() * PlaybackInstance->GetAtomDistanceAttenuation());
 					}
 				}
 				else if (AtomActiveSoundVisualizeModeCVar == 3)
@@ -1590,7 +1758,7 @@ namespace Atom
 
 		const TArray<FAtomActiveSound*>& ActiveSounds = AtomRuntime->GetActiveSounds();
 		UE_LOG(LogCriWareAtom, Display, TEXT("Active Sound Count: %d"), ActiveSounds.Num());
-		UE_LOG(LogCriWareAtom, Display, TEXT("------------------------"), ActiveSounds.Num());
+		UE_LOG(LogCriWareAtom, Display, TEXT("------------------------"));
 
 		for (const FAtomActiveSound* ActiveSound : ActiveSounds)
 		{
@@ -1604,7 +1772,7 @@ namespace Atom
 					UE_LOG(LogCriWareAtom, Display, TEXT("   %s (%.3g) (%d) - %.3g"),
 						*PlaybackInstance->GetName(), PlaybackInstance->SoundData->GetDuration(),
 						PlaybackInstance->SoundData->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal),
-						PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume()); // use debug distance factor from ataom player ex (debug build)
+						PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume() * PlaybackInstance->GetAtomDistanceAttenuation());
 				}
 			}
 		}
@@ -2063,7 +2231,9 @@ namespace Atom
 							const FAtomAttenuationSettings::AttenuationShapeDetails& ShapeDetails = ShapeDetailsIt.Value();
 							switch (ShapeDetailsIt.Key())
 							{
+							case EAtomAttenuationShape::AtomSphere:
 							case EAtomAttenuationShape::Sphere:
+							{
 								if (ShapeDetails.Falloff > 0.f)
 								{
 									DrawDebugSphere(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X + ShapeDetails.Falloff, 10, FColor(155, 155, 255));
@@ -2073,48 +2243,58 @@ namespace Atom
 								{
 									DrawDebugSphere(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, 10, FColor(155, 155, 255));
 								}
+
 								break;
+							}
 
-								/*case EAtomAttenuationShape::Box:
-									if (ShapeDetails.Falloff > 0.f)
-									{
-										DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents + FVector(ShapeDetails.Falloff), SoundTransform.GetRotation(), FColor(155, 155, 255));
-										DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents, SoundTransform.GetRotation(), FColor(55, 55, 255));
-									}
-									else
-									{
-										DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents, SoundTransform.GetRotation(), FColor(155, 155, 255));
-									}
-									break;*/
+							case EAtomAttenuationShape::Box:
+							{
+								if (ShapeDetails.Falloff > 0.f)
+								{
+									DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents + FVector(ShapeDetails.Falloff), SoundTransform.GetRotation(), FColor(155, 155, 255));
+									DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents, SoundTransform.GetRotation(), FColor(55, 55, 255));
+								}
+								else
+								{
+									DrawDebugBox(World, SoundTransform.GetTranslation(), ShapeDetails.Extents, SoundTransform.GetRotation(), FColor(155, 155, 255));
+								}
 
-									/*case EAtomAttenuationShape::Capsule:
+								break;
+							}
 
-										if (ShapeDetails.Falloff > 0.f)
-										{
-											DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X + ShapeDetails.Falloff, ShapeDetails.Extents.Y + ShapeDetails.Falloff, SoundTransform.GetRotation(), FColor(155, 155, 255));
-											DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, SoundTransform.GetRotation(), FColor(55, 55, 255));
-										}
-										else
-										{
-											DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, SoundTransform.GetRotation(), FColor(155, 155, 255));
-										}
-										break;*/
+							case EAtomAttenuationShape::AtomCapsule:
+							case EAtomAttenuationShape::Capsule:
+							{
+								if (ShapeDetails.Falloff > 0.f)
+								{
+									DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X + ShapeDetails.Falloff, ShapeDetails.Extents.Y + ShapeDetails.Falloff, SoundTransform.GetRotation(), FColor(155, 155, 255));
+									DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, SoundTransform.GetRotation(), FColor(55, 55, 255));
+								}
+								else
+								{
+									DrawDebugCapsule(World, SoundTransform.GetTranslation(), ShapeDetails.Extents.X, ShapeDetails.Extents.Y, SoundTransform.GetRotation(), FColor(155, 155, 255));
+								}
+							
+								break;
+							}
 
+							case EAtomAttenuationShape::AtomCone:
 							case EAtomAttenuationShape::Cone:
 							{
 								const FVector Origin = SoundTransform.GetTranslation() - (SoundTransform.GetUnitAxis(EAxis::X));
+								const float ConeOffset = ShapeDetailsIt.Key() == EAtomAttenuationShape::Cone ? ShapeDetails.ConeOffset : 0.f;
 
 								if (ShapeDetails.Falloff > 0.f || ShapeDetails.Extents.Z > 0.f)
 								{
 									const float OuterAngle = FMath::DegreesToRadians(ShapeDetails.Extents.Y + ShapeDetails.Extents.Z);
 									const float InnerAngle = FMath::DegreesToRadians(ShapeDetails.Extents.Y);
-									DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.ConeSphereFalloff, OuterAngle, OuterAngle, 10, FColor(155, 155, 255));
-									DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X, InnerAngle, InnerAngle, 10, FColor(55, 55, 255));
+									DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ShapeDetails.Falloff + ConeOffset, OuterAngle, OuterAngle, 10, FColor(155, 155, 255));
+									DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ConeOffset, InnerAngle, InnerAngle, 10, FColor(55, 55, 255));
 								}
 								else
 								{
 									const float Angle = FMath::DegreesToRadians(ShapeDetails.Extents.Y);
-									DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X, Angle, Angle, 10, FColor(155, 155, 255));
+									DrawDebugCone(World, Origin, SoundTransform.GetUnitAxis(EAxis::X), ShapeDetails.Extents.X + ConeOffset, Angle, Angle, 10, FColor(155, 155, 255));
 								}
 
 								if (!FMath::IsNearlyZero(ShapeDetails.ConeSphereRadius, KINDA_SMALL_NUMBER))
@@ -2130,6 +2310,50 @@ namespace Atom
 										DrawDebugSphere(World, Origin, ShapeDetails.ConeSphereRadius, 10, FColor(155, 155, 255));
 									}
 								}
+
+								break;
+							}
+
+							case EAtomAttenuationShape::AtomCuboid:
+							{
+								const float BoxRadius = ShapeDetails.ConeOffset; // Box Radius from ConeOffset
+								FVector BoxExtents = ShapeDetails.Extents + BoxRadius;
+
+								// cube part
+								if (ShapeDetails.Falloff > 0.f)
+								{
+									DrawDebugRoundedBox(World, SoundTransform.GetTranslation(), BoxExtents + FVector(ShapeDetails.Falloff), SoundTransform.GetRotation(), BoxRadius + ShapeDetails.Falloff, 4, FColor(155, 155, 255));
+									DrawDebugRoundedBox(World, SoundTransform.GetTranslation(), BoxExtents, SoundTransform.GetRotation(), BoxRadius, 4, FColor(55, 55, 255));
+								}
+								else
+								{
+									DrawDebugRoundedBox(World, SoundTransform.GetTranslation(), BoxExtents, SoundTransform.GetRotation(), BoxRadius, 4, FColor(155, 155, 255));
+								}
+
+								// cone part
+								const float Width = ShapeDetails.Extents.Y * 2;
+								const float Height = ShapeDetails.Extents.Z * 2;
+								const float InnerAngle = FMath::DegreesToRadians(ShapeDetails.ConeSphereRadius); // Inner angle from ConeSphereRadius
+								FColor InnerConeColor = FColor(155, 155, 255);
+
+								if (ShapeDetails.Falloff > 0.f || ShapeDetails.ConeSphereFalloff > 0.f)
+								{
+									const float ConeRadius = BoxRadius + ShapeDetails.Falloff;
+									const float OuterAngle = FMath::DegreesToRadians(ShapeDetails.ConeSphereFalloff); // Outer angle from ConeSphereFalloff
+									const float ConeAngle = InnerAngle + OuterAngle;
+
+									const float Side = ConeAngle < UE_HALF_PI ? 1.0f : -1.0f;
+									FVector Origin = SoundTransform.GetTranslation() + (SoundTransform.GetUnitAxis(EAxis::X) * ShapeDetails.Extents.X * Side);
+
+									DrawDebugBoxRoundedCone(World, Origin, SoundTransform.GetRotation(), Width, Height, ConeRadius, ConeAngle, 12, FColor(155, 155, 255));
+
+									InnerConeColor = FColor(55, 55, 255);
+								}
+
+								const float Side = InnerAngle < UE_HALF_PI ? 1.0f : -1.0f;
+								FVector Origin = SoundTransform.GetTranslation() + (SoundTransform.GetUnitAxis(EAxis::X) * ShapeDetails.Extents.X * Side);
+
+								DrawDebugBoxRoundedCone(World, Origin, SoundTransform.GetRotation(), Width, Height, BoxRadius, InnerAngle, 12, InnerConeColor);
 
 								break;
 							}
@@ -2710,7 +2934,7 @@ namespace Atom
 						StatSoundInfo.Volume = 0.0f;
 						for (const TPair<UPTRINT, FAtomPlaybackInstance*>& Pair : ActiveSound->GetPlaybackInstances())
 						{
-							StatSoundInfo.Volume = FMath::Max(StatSoundInfo.Volume, Pair.Value->GetVolumeWithDistanceAndOcclusionAttenuation() * Pair.Value->GetDynamicVolume());
+							StatSoundInfo.Volume = FMath::Max(StatSoundInfo.Volume, Pair.Value->GetVolumeWithDistanceAndOcclusionAttenuation() * Pair.Value->GetDynamicVolume() * Pair.Value->GetAtomDistanceAttenuation());
 						}
 
 						if (UAtomSoundClass* SoundClass = ActiveSound->GetSoundClass())
@@ -2758,7 +2982,7 @@ namespace Atom
 					FAtomStats::FStatPlaybackInstanceInfo PlaybackInstanceInfo;
 					FAtomSource* Source = PlaybackInstanceSourceMap.FindRef(PlaybackInstance);
 					PlaybackInstanceInfo.Description = Source ? Source->Describe(RequestedStats.Contains(DebugStatNames::LongSoundNames)) : FString(TEXT("No source"));
-					PlaybackInstanceInfo.Volume = PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume();
+					PlaybackInstanceInfo.Volume = PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume() * PlaybackInstance->GetAtomDistanceAttenuation();
 					PlaybackInstanceInfo.InstanceIndex = InstanceIndex;
 					PlaybackInstanceInfo.PlaybackInstanceName = *PlaybackInstance->GetName();
 					PlaybackInstanceInfo.bPlayWhenSilent = ActiveSound->IsPlayWhenSilent() ? 1 : 0;
@@ -2840,7 +3064,7 @@ namespace Atom
 		for (uint32 InstanceIndex = 0; InstanceIndex < FirstActiveIndex; ++InstanceIndex)
 		{
 			const FAtomPlaybackInstance* PlaybackInstance = PlaybackInstances[InstanceIndex];
-			const float WaveInstanceVol = PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume();
+			const float WaveInstanceVol = PlaybackInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * PlaybackInstance->GetDynamicVolume() * PlaybackInstance->GetAtomDistanceAttenuation();
 			if (WaveInstanceVol > MinDisplayVolume)
 			{
 				AudibleInactiveSounds++;
@@ -2855,9 +3079,11 @@ namespace Atom
 		DebugNames.MuteSoundClass.Empty();
 		DebugNames.MuteSoundCue.Empty();
 		DebugNames.MuteSoundWave.Empty();
+		DebugNames.MuteBus.Empty();
 		DebugNames.SoloSoundClass.Empty();
 		DebugNames.SoloSoundCue.Empty();
 		DebugNames.SoloSoundWave.Empty();
+		DebugNames.SoloBus.Empty();
 	}
 
 	/*void FAtomDebugger::LogSubtitle(const TCHAR* InCmd, USoundWave& InSoundWave)

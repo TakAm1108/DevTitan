@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -8,11 +8,12 @@
 #include "DSP/SpectrumAnalyzer.h"
 #include "DSP/ReverbFast.h"
 
+#include "Atom/AtomAudioBusSubsystem.h"
 #include "Atom/Atom.h"
 #include "Atom/AtomBus.h" // bussend
 #include "Atom/AtomRack.h" // bussend
-#include "Atom/AtomAudioBusSubsystem.h"
-#include "Atom/Mixer/AtomMixer.h"
+#include "AtomMixer.h"
+#include "AtomMixerTrace.h"
 #include "Atom/Modulation/AtomModulationDestination.h"
 
 // The time it takes to process the submix graph. Process submix effects, mix into the submix buffer, etc.
@@ -23,6 +24,7 @@ class FAtomRuntime;
 class UAtomBus;
 class UAtomRackBase;
 class UAtomModulatorBase;
+class FAtomRackSubmixListener;
 struct FAtomSoundSpectrumAnalyzerSettings;
 struct FAtomSoundSpectrumAnalyzerDelegateSettings;
 
@@ -61,7 +63,15 @@ namespace Atom
 		uint32 GetID() const { return ID; }
 
 		// Return the owners name 
-		CRIWARECORE_API const FString& GetName() const { return SubmixName; }
+		const FString& GetName() const { return SubmixName; }
+
+#if ATOM_PROFILERTRACE_ENABLED
+		// Return the owners path name
+		const FString& GetPathName() const { return SubmixPathName; }
+
+		// Return whether this submix's rack renders as object-based spatialization (SoundObject or Ambisonics)
+		bool IsObjectBased() const { return bIsObjectBased; }
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 		// Registers the given audiobus to this submix
 		CRIWARECORE_API void RegisterAudioBus(const Atom::FAudioBusKey& InAudioBusKey, Audio::FPatchInput&& InPatchInput);
@@ -130,6 +140,12 @@ namespace Atom
 
 		// Stops envelope following the submix
 		CRIWARECORE_API void StopEnvelopeFollowing();
+
+		// Starts the SDK bus analyzer (peak/peak-hold), independent of envelope following
+		CRIWARECORE_API void StartBusLevelMeterMeasuring();
+
+		// Stops the SDK bus analyzer
+		CRIWARECORE_API void StopBusLevelMeterMeasuring();
 
 		// Adds an envelope follower delegate
 		CRIWARECORE_API void AddEnvelopeFollowerDelegate(const FOnAtomBusEnvelopeBP& OnAtomBusEnvelopeBP);
@@ -219,8 +235,16 @@ namespace Atom
 		// Add command to the command queue
 		CRIWARECORE_API void SubmixCommand(TFunction<void()> Command);
 
-		// The name of this submix (the owning USoundSubmix) (at top so we can see in debugger it's name)
+		// The name of this submix (the owning UAtomBus) (at top so we can see in debugger it's name)
 		FString SubmixName;
+
+#if ATOM_PROFILERTRACE_ENABLED
+		// The path name of this submix (the owning UAtomBus)
+		FString SubmixPathName;
+
+		// Whether this submix's rack renders as object-based spatialization (SoundObject or Ambisonics)
+		bool bIsObjectBased = false;
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 		// This mixer submix's ID
 		uint32 ID;
@@ -248,6 +272,11 @@ namespace Atom
 		float CurrentDryLevel;
 		float TargetDryLevel;
 
+#if ENABLE_ATOM_DEBUG
+		// Cached so we only call criAtomExAsrRack_SetBusMuteByName when the debug mute/solo state actually changes.
+		bool bIsDebugMuted = false;
+#endif // ENABLE_ATOM_DEBUG
+
 		FModulationDestination VolumeMod;
 		FModulationDestination DryLevelMod;
 		FModulationDestination WetLevelMod;
@@ -262,7 +291,7 @@ namespace Atom
 		float WetLevelModifier = 1.f;
 
 		// Envelope following data
-		float EnvelopeValues[ATOM_MAX_DSP_CHANNELS];
+		TArray<float, TInlineAllocator<ATOM_MAX_DSP_CHANNELS>> EnvelopeValues;
 		Audio::FEnvelopeFollower EnvelopeFollower;
 		int32 EnvelopeNumChannels;
 		FCriticalSection EnvelopeCriticalSection;
@@ -375,6 +404,9 @@ namespace Atom
 		// Bool set to true when loudness meter is enabled
 		std::atomic<bool> bIsLoudnessMeterMeasuring;
 
+		// Number of independent callers (widget, trace, ...) currently requesting the loudness meter to stay attached
+		std::atomic<int32> LoudnessMeterMeasuringRefCount = 0;
+
 		// Multi-cast delegate to broadcast measure data from this submix instance
 		FOnAtomRackLoudnessMeterMeasure OnAtomRackLoudnessMeterMeasure;
 
@@ -383,6 +415,9 @@ namespace Atom
 
 		// Bool set to true when tru peak meter is enabled
 		std::atomic<bool> bIsTruePeakMeterMeasuring;
+
+		// Number of independent callers (widget, trace, ...) currently requesting the true peak meter to stay attached
+		std::atomic<int32> TruePeakMeterMeasuringRefCount = 0;
 
 		// Multi-cast delegate to broadcast measure data from this submix instance
 		FOnAtomRackTruePeakMeterMeasure OnAtomRackTruePeakMeterMeasure;
@@ -399,9 +434,11 @@ namespace Atom
 		// Handle back to the owning UAtomBus. Used when the device is shutdown to prematurely end a recording.
 		TWeakObjectPtr<const UAtomBus> OwningAtomBusObject;
 
+		bool bIsBusLevelMeterMeasuring = false;
+
 		Audio::FPatchSplitter PatchSplitter;
 
-		friend class FAtomRuntime;
+		friend class ::FAtomRuntime;
 
 	private:
 
@@ -417,5 +454,12 @@ namespace Atom
 
 		// TEST DSP
 		//TSharedPtr<Audio::FPlateReverbFast, ESPMode::ThreadSafe> Reverb;
+
+	protected:
+
+		void StartSendRackPCMOutputToUnrealSubmix();
+		void StopSendRackPCMOutputToUnrealSubmix();
+
+		TSharedPtr<FAtomRackSubmixListener, ESPMode::ThreadSafe> SubmixListener;
 	};
 } // namespace

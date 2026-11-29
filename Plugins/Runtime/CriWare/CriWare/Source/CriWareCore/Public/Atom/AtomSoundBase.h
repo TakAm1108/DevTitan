@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -308,6 +308,9 @@ public:
 
 	/** Query if it's one shot. One shot is defined as a sound which is intended to have a fixed duration. */
 	CRIWARECORE_API virtual bool IsOneShot() const;
+
+	/** Query if it's a procedurally generated sound. */
+	CRIWARECORE_API bool IsProcedurallyGenerated() const { return bProcedural; }
 
 	/** Parses the Sound to generate and setup the PlaybackInstances to play. */
 	CRIWARECORE_API virtual void Parse(FAtomRuntime* AtomRuntime, const UPTRINT PlaybackInstanceHash, FAtomActiveSound& ActiveSound, const FAtomSoundParseParameters& ParseParams, TArray<FAtomPlaybackInstance*>& PlaybackInstances);

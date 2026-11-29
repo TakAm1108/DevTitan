@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -223,6 +223,29 @@ void UAtomEndpoint::Serialize(FArchive& Ar)
 
 	Super::Serialize(Ar);
 }
+
+void UAtomEndpoint::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
+	{
+		const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+		const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+
+		if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UAtomEndpoint, EndpointSettings))
+		{
+			// Try apply new settings
+			if (FAtomRuntimeHandle AtomRuntime = AtomRuntimeManager->GetActiveAtomRuntime(); AtomRuntime.IsValid())
+			{
+				if (UAtomBus* Bus = Cast<UAtomBus>(GetOuter()))
+				{
+					AtomRuntime->SetSubmixEndpoint(Bus, this);
+				}
+			}
+		}
+	}
+}
 #endif
 
 UAtomSoundfieldEndpoint::UAtomSoundfieldEndpoint(const FObjectInitializer& ObjectInitializer)
@@ -349,7 +372,7 @@ void UAtomBus::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEven
 	if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
 	{
 		const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-		const FName MemberPropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
+		const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UAtomBus, SpatializationType))
 		{
@@ -448,7 +471,7 @@ void UAtomBus::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEven
 		{
 			if (auto AtomRuntime = AtomRuntimeManager->GetActiveAtomRuntime())
 			{
-				if (AtomRuntime->IsAtomMixerPluginEnabled())
+				if (FAtomRuntime::AreAtomBusEndpointsEnabled())
 				{
 					if (!bOverrideEndpoint)
 					{
@@ -478,12 +501,27 @@ void UAtomBus::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyC
 	const FName ModifiedPropertyName = ModifiedProperty ? ModifiedProperty->GetFName() : NAME_None;
 
 	if (ModifiedPropertyName == GET_MEMBER_NAME_CHECKED(UAtomBus, Sends)
-			 && PropertyName == GET_MEMBER_NAME_CHECKED(FAtomBusSend, Level))
+		&& PropertyName == GET_MEMBER_NAME_CHECKED(FAtomBusSend, Level))
 	{
 		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(ModifiedPropertyName.ToString());
 		if (Sends.IsValidIndex(ChangedIndex))
 		{
 			auto& Send = Sends[ChangedIndex];
+
+			if (Send.Level != 0.0f && WouldCreateCyclicSend(Send.DestinationBus))
+			{
+				UE_LOG(LogCriWareCore, Warning, TEXT("Failed to set bus send '%s' -> '%s'. Send would create a cyclic bus routing."),
+					*GetBusName(), Send.DestinationBus ? *Send.DestinationBus->GetBusName() : TEXT("None"));
+
+				// Contains cycle so revert - launch notification to inform user
+				FNotificationInfo Info(NSLOCTEXT("Engine", "UnableToChangeAtomBusSendDueToInfiniteLoopNotification", "Could not set AtomBus send as it would create a loop"));
+				Info.ExpireDuration = 5.0f;
+				Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
+				FSlateNotificationManager::Get().AddNotification(Info);
+
+				Send.Level = 0.0f;
+			}
+
 			ApplySendLevel(Send);
 		}
 	}
@@ -754,6 +792,13 @@ void UAtomBus::SetSendLevel(int SendIndex, float Level)
 {
 	if (Sends.IsValidIndex(SendIndex))
 	{
+		if (Level != 0.0f && WouldCreateCyclicSend(Sends[SendIndex].DestinationBus))
+		{
+			UE_LOG(LogCriWareCore, Warning, TEXT("Failed to set bus send '%s' -> '%s'. Send would create a cyclic bus routing."),
+				*GetBusName(), Sends[SendIndex].DestinationBus ? *Sends[SendIndex].DestinationBus->GetBusName() : TEXT("None"));
+			return;
+		}
+
 		Sends[SendIndex].Level = Level;
 		ApplySendLevel(Sends[SendIndex]);
 	}
@@ -767,6 +812,24 @@ float UAtomBus::GetSendLevel(int SendIndex)
 	}
 
 	return 0.0f;
+}
+
+bool UAtomBus::WouldCreateCyclicSend(const UAtomBus* InDestinationBus) const
+{
+	if (InDestinationBus == nullptr)
+	{
+		return false;
+	}
+
+	for (const FAtomBusSend& Send : InDestinationBus->Sends)
+	{
+		if (Send.Level != 0.0f && Send.DestinationBus == this)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void UAtomBus::ApplySendLevel(const FAtomBusSend& InSend) const
@@ -848,7 +911,7 @@ void UAtomBus::ApplyAll() const
 				AtomRuntime->SetBusEffectPreset(this, EffectPreset);
 			}
 
-			if (AtomRuntime->IsAtomMixerPluginEnabled())
+			if (FAtomRuntime::AreAtomBusEndpointsEnabled())
 			{
 				if (bOverrideEndpoint)
 				{
@@ -1098,7 +1161,7 @@ void UAtomBus::Reset(bool bApplyToAtom /* = true */)
 			{
 				if (auto AtomRuntime = GCriWare->GetActiveAtomRuntime())
 				{
-					if (AtomRuntime->IsAtomMixerPluginEnabled())
+					if (FAtomRuntime::AreAtomBusEndpointsEnabled())
 					{
 						if (!bOverrideEndpoint)
 						{

@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Framework/Commands/Commands.h"
@@ -6,23 +6,33 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Templates/SharedPointer.h"
 
+#define CRI_API CRIWAREATOMINSIGHTS_API
+
+namespace Atom::Insights { class FDashboardAssetCommands; }
+
+UE_DECLARE_TCOMMANDS(Atom::Insights::FDashboardAssetCommands, CRI_API)
+
 namespace Atom::Insights
 {
-	class CRIWAREATOMINSIGHTS_API FDashboardAssetCommands : public TCommands<FDashboardAssetCommands>
+	class FDashboardAssetCommands : public TCommands<FDashboardAssetCommands>
 	{
 	public:
 
-		FDashboardAssetCommands();
+		CRI_API FDashboardAssetCommands();
 
-		virtual void RegisterCommands() override;
+		CRI_API virtual void RegisterCommands() override;
 
-		virtual void AddAssetCommands(FToolBarBuilder& OutToolbarBuilder) const;
+		CRI_API virtual void AddAssetCommands(FToolBarBuilder& OutToolbarBuilder) const;
 
-		virtual TSharedPtr<const FUICommandInfo> GetBrowserSyncCommand() const;
-		virtual TSharedPtr<const FUICommandInfo> GetOpenCommand() const;
+		CRI_API virtual TSharedPtr<const FUICommandInfo> GetBrowserSyncCommand() const;
+		CRI_API virtual TSharedPtr<const FUICommandInfo> GetOpenCommand() const;
+		CRI_API virtual TSharedPtr<const FUICommandInfo> GetSaveCommand() const;
+		CRI_API virtual TSharedPtr<const FUICommandInfo> GetSaveAllCommand() const;
 
-		virtual TSharedPtr<const FUICommandInfo> GetStartCommand() const;
-		virtual TSharedPtr<const FUICommandInfo> GetStopCommand() const;
+		CRI_API virtual TSharedPtr<const FUICommandInfo> GetStartCommand() const;
+		CRI_API virtual TSharedPtr<const FUICommandInfo> GetStopCommand() const;
+
+		CRI_API virtual TSharedPtr<const FUICommandInfo> GetTraceBookmarkCommand() const;
 
 	private:
 
@@ -35,10 +45,22 @@ namespace Atom::Insights
 		/** Opens the sound asset in the content browser. */
 		TSharedPtr<FUICommandInfo> Open;
 
+		/** Saves the selected asset. */
+		TSharedPtr<FUICommandInfo> Save;
+
+		/** Saves all dirty assets. */
+		TSharedPtr<FUICommandInfo> SaveAll;
+
 		/** Starts the trace session & enables the required audio channels on. */
 		TSharedPtr<FUICommandInfo> Start;
 
 		/** Stops the trace session & disables the required audio channels off. */
 		TSharedPtr<FUICommandInfo> Stop;
+
+		/** Places a bookmark inside a trace file. */
+		TSharedPtr<FUICommandInfo> CreateTraceBookmark;
 	};
 } // namespace
+
+#undef CRI_API
+

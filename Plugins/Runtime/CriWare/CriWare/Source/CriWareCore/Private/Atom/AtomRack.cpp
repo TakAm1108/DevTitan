@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -15,7 +15,6 @@
 #include "Engine/Engine.h"
 #include "EngineGlobals.h"
 #include "UObject/UObjectIterator.h"
-#include "Sound/SoundSubmix.h"
 
 #if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
@@ -32,7 +31,7 @@
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomConfig.h"
 #include "Atom/AtomBus.h"
-#include "Atom/AtomRackSubmixListener.h"
+#include "Atom/AtomSpatializationSettings.h"
 
 #define LOCTEXT_NAMESPACE "AtomRack"
 
@@ -266,6 +265,8 @@ void UAtomRack::SetDspBusSetting(const UAtomDspBusSetting* InDspBusSetting, bool
 		DspBusSettingName.Empty();
 	}
 
+	// reset values for buses if there is change in DspBusSetting since bus count and order can be different. 
+	// If there is no change in DspBusSetting, we just update values for existing buses.
 	if (bResetBuses)
 	{
 		ResetBuses();
@@ -273,12 +274,36 @@ void UAtomRack::SetDspBusSetting(const UAtomDspBusSetting* InDspBusSetting, bool
 	}
 	else
 	{
-		UpdateBuses();
+		UpdateBuses(false);
 		if (ApplyDspBusSetting())
 		{
 			SyncBusesToRuntime();
 		}
 	}	
+}
+
+void UAtomRack::SetAisacControlValue(const FAtomAisacControl& AisacControl, float Value)
+{
+	if (GCriWare)
+	{
+		if (auto AtomRuntime = GCriWare->GetActiveAtomRuntime())
+		{
+			AtomRuntime->SetRackAisacControlValue(this, AisacControl, Value);
+		}
+	}
+}
+
+float UAtomRack::GetAisacControlValue(const FAtomAisacControl& AisacControl) const
+{
+	if (GCriWare)
+	{
+		if (auto AtomRuntime = GCriWare->GetActiveAtomRuntime())
+		{
+			return AtomRuntime->GetRackAisacControlValue(this, AisacControl);
+		}
+	}
+
+	return 0.0f;
 }
 
 void UAtomRack::SetSnapshot(const FString& InSnapshotName, float FadeSeconds)
@@ -383,7 +408,7 @@ void UAtomRack::ResetBuses(bool bApplyToAtom /* = true */)
 	}
 }
 
-void UAtomRack::UpdateBuses()
+void UAtomRack::UpdateBuses(bool bApplyToAtom /* = true */)
 {
 	if (DspBusSetting)
 	{
@@ -402,7 +427,10 @@ void UAtomRack::UpdateBuses()
 					//(*BusPtr)->UpdateEffectsFromDspSetting();
 
 					// setup current values to runtime
-					(*BusPtr)->ApplyAll();
+					if (bApplyToAtom)
+					{
+						(*BusPtr)->ApplyAll();
+					}
 				}
 				else
 				{
@@ -432,35 +460,6 @@ void UAtomRack::SyncBusesToRuntime() const
 	{
 		Bus->ApplyAll();
 	}
-}
-
-void UAtomRack::ProcessAudio(FAtomRuntime* AtomRuntime)
-{
-	// Register/unregister rack with Unreal submix listener if not yet
-	if (AtomRuntime->IsUsingUnrealSoundRenderer() && !SubmixListener.IsValid())
-	{
-		StartSendToUnrealSubmix(AtomRuntime);
-	}
-	else if (!AtomRuntime->IsUsingUnrealSoundRenderer() && SubmixListener.IsValid())
-	{
-		StopSendToUnrealSubmix();
-	}
-}
-
-void UAtomRack::StartSendToUnrealSubmix(FAtomRuntime* AtomRuntime)
-{
-	// setup listener
-	auto Settings = GetDefault<UCriWareCoreSettings>();
-	check(Settings);
-	USoundSubmix* OutputSubmix = Cast<USoundSubmix>(Settings->DefaultOutputSubmix.TryLoad());
-	int32 RackID = AtomRuntime->GetAsrRackId(this);
-	SubmixListener = MakeShared<FAtomRackSubmixListener>(RackID, NumChannels, SamplingRate, OutputSubmix);
-	SubmixListener->RegisterSubmixListener();
-}
-
-void UAtomRack::StopSendToUnrealSubmix()
-{
-	SubmixListener.Reset();
 }
 
 FAtomLevelMeterSettings UAtomRackBase::GetLevelMeterSettings(float AnalysisPeriod, int32 PeakHoldTime)
@@ -1225,7 +1224,23 @@ void UAtomSoundfieldRack::PostEditChangeProperty(struct FPropertyChangedEvent& P
 		{
 			bShouldSanitizeLinks = true;
 			//AudioDeviceManager->InitSoundSubmixes(); //all devices!
-				
+			
+			if (SoundfieldRendererType == EAtomSoundfieldRendererType::Ambisonics)
+			{
+				EncodingSettings = NewObject<UAtomAmbisonicsSettings>(this, NAME_None, RF_Public);
+				EncodingSettingsClass = UAtomAmbisonicsSettings::StaticClass();
+			}
+			else if (SoundfieldRendererType == EAtomSoundfieldRendererType::SoundObject)
+			{
+				EncodingSettings = NewObject<UAtomSoundObjectSettings>(this, NAME_None, RF_Public);
+				EncodingSettingsClass = UAtomSoundObjectSettings::StaticClass();
+			}
+			else
+			{
+				EncodingSettings = nullptr;
+				EncodingSettingsClass = nullptr;
+			}
+
 			MasterBus->Reset(false);
 
 			const TWeakObjectPtr<UAtomRackBase> WeakThis = this;
@@ -1243,7 +1258,7 @@ void UAtomSoundfieldRack::PostEditChangeProperty(struct FPropertyChangedEvent& P
 						}
 					}
 				}
-			});	
+			});
 		}
 	}
 

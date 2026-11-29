@@ -16,6 +16,11 @@ private:
 	float TimeVirtualized;
 	float UpdateInterval;
 
+#if ATOM_PROFILERTRACE_ENABLED
+	float IsVirtualizedPingTimeSec = 0.0f;
+	static constexpr float IsVirtualizedPingWaitTimeSec = 1.0f;
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 	FAtomActiveSound* ActiveSound;
 
 	/**

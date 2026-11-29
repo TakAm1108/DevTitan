@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -21,11 +21,11 @@ enum class EAtomAudioBusChannels : uint8
 	Quad = 3								UMETA(DisplayName = "Quad (4.0)"),						// 4ch
 	FivePointOne = 5						UMETA(DisplayName = "Five Point One (5.1)"),			// 6ch
 	SevenPointOne = 7						UMETA(DisplayName = "Seven Point One (7.1)"),			// 8ch
-	//FivePointOnePointTwo = 7				UMETA(DisplayName = "Five Point One Point Two (5.1.2)"), // 8ch Dolby
-	//FivePointOnePointFour = 9				UMETA(DisplayName = "Five Point One Point Four (5.1.4)"), // 10ch Dolby
-	//SevenPointOnePointTwo = 9				UMETA(DisplayName = "Seven Point One Point Two (7.1.2)"), // 10ch Dolby
-	//SevenPointOnePointFour = 11			UMETA(DisplayName = "Seven Point One Point Four (7.1.4)"), // 12ch Dolby
-	//SevenPointOnePointFourPointFour = 15	UMETA(DisplayName = "Seven Point One Point Four Point Four (7.1.4.4)"), // 16ch full spatial
+	FivePointOnePointTwo = 8				UMETA(DisplayName = "Five Point One Point Two (5.1.2)"), // 8ch Dolby
+	FivePointOnePointFour = 9				UMETA(DisplayName = "Five Point One Point Four (5.1.4)"), // 10ch Dolby
+	SevenPointOnePointTwo = 10				UMETA(DisplayName = "Seven Point One Point Two (7.1.2)"), // 10ch Dolby
+	SevenPointOnePointFour = 11				UMETA(DisplayName = "Seven Point One Point Four (7.1.4)"), // 12ch Dolby
+	SevenPointOnePointFourPointFour = 15	UMETA(DisplayName = "Seven Point One Point Four Point Four (7.1.4.4)"), // 16ch full spatial
 };
 
 namespace AtomAudioBusUtils
@@ -40,9 +40,9 @@ namespace AtomAudioBusUtils
 		case 4:	return EAtomAudioBusChannels::Quad;
 		case 6:	return EAtomAudioBusChannels::FivePointOne;
 		case 8:	return EAtomAudioBusChannels::SevenPointOne;
-		//case 10: return EAtomAudioBusChannels::SevenPointOnePointTwo;
-		//case 12: return EAtomAudioBusChannels::SevenPointOnePointFour;
-		//case 16: return EAtomAudioBusChannels::SevenPointOnePointFourPointFour;
+		case 10: return EAtomAudioBusChannels::SevenPointOnePointTwo;
+		case 12: return EAtomAudioBusChannels::SevenPointOnePointFour;
+		case 16: return EAtomAudioBusChannels::SevenPointOnePointFourPointFour;
 		default:
 			//UE_LOG(LogAudio, Error, TEXT("Number of channels: %d not available in AudioBusChannels configurations. Make sure that the number of channels used is 1, 2, 4, 6 or 8."), InValue);
 			check(false);

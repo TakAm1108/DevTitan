@@ -1,4 +1,4 @@
-﻿#ifndef	CRI_INCL_CRI_ERROR_H
+#ifndef	CRI_INCL_CRI_ERROR_H
 #define	CRI_INCL_CRI_ERROR_H
 /****************************************************************************
  *
@@ -8,11 +8,11 @@
  *
  * Library  : CRI Error
  * Module   : 
- * File     : cri_error.h
+ * File     : cri_le_error.h
  *
  ****************************************************************************/
 /*!
- * \file cri_error.h
+ * \file cri_le_error.h
  */
 /*JP
  * \addtogroup CRI_ERROR
@@ -190,7 +190,7 @@ const CriChar8* CRIAPI criErr_ConvertIdToMsg(const CriChar8 *errid);
  * エラーID文字列から詳細なエラーメッセージへ変換します。<br>
  * \par 用例:
  * \code
- * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray);
+ * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray)
  * {
  * 	const CriChar8 *errmsg;
  * 	errmsg = criErr_ConvertIdToMessage(errid, p1, p2);
@@ -209,7 +209,7 @@ const CriChar8* CRIAPI criErr_ConvertIdToMsg(const CriChar8 *errid);
  * This function converts error ID to detailed error message.<br>
  * \par Example:
  * \code
- * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray);
+ * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray)
  * {
  * 	const CriChar8 *errmsg;
  * 	errmsg = criErr_ConvertIdToMessage(errid, p1, p2);
@@ -229,7 +229,7 @@ const CriChar8* CRIAPI criErr_ConvertIdToMessage(const CriChar8 *errid, CriUint3
  * 登録された関数は、CRIミドルウエアライブラリ内でエラーが発生したときに呼び出されます。<br>
  * \par 用例:
  * \code
- * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray);
+ * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray)
  * {
  * 	const CriChar8 *errmsg;
  * 	errmsg = criErr_ConvertIdToMessage(errid, p1, p2);
@@ -263,7 +263,7 @@ const CriChar8* CRIAPI criErr_ConvertIdToMessage(const CriChar8 *errid, CriUint3
  * The registered function is called if an error occurs within the CRI middleware library.
  * \par Example:
  * \code
- * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray);
+ * void user_error_callback_func(const CriChar8 *errid, CriUint32 p1, CriUint32 p2, CriUint32 *parray)
  * {
  * 	const CriChar8 *errmsg;
  * 	errmsg = criErr_ConvertIdToMessage(errid, p1, p2);

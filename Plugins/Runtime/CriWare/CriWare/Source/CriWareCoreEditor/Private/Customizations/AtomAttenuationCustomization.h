@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -36,8 +36,20 @@ public:
 
 protected:
 
-	EVisibility IsSphereSelected() const;
-	EVisibility IsConeSelected() const;
+	EVisibility IsShapeSelected(TArrayView<const EAtomAttenuationShape> Shape) const;
+
+	EVisibility IsSphereRadiusVisible() const; // Shpere, AtomSphere
+	EVisibility IsBoxExtentsVisible() const; // Box, AtomCuboid
+	EVisibility IsConeAnglesVisible() const; // Cone, AtomCone
+	EVisibility IsConeLevelVisible() const; // AtomCone, AtomCuboid
+
+	EVisibility IsCuboidVisible() const; // AtomCuboid
+	EVisibility IsCapsuleVisible() const; // Capsule, AtomCapsule
+	EVisibility IsConeVisible() const; // Cone
+
+	EVisibility IsNaturalSoundSelected() const;
+	EVisibility IsCustomCurveSelected() const;
+
 	EVisibility IsCustomAirAbsorptionCurveSelected() const;
 	EVisibility IsPriorityAttenuationLinearMethodSelected() const;
 	EVisibility IsCustomPriorityAttenuationCurveSelected() const;
@@ -72,5 +84,7 @@ protected:
 	//TAttribute<bool> GetIsReverbSendEnabledAttribute() const;
 	TAttribute<bool> GetIsPriorityAttenuationEnabledAttribute() const;
 	TAttribute<bool> GetIsBusSendAttenuationEnabledAttribute() const;
+	TAttribute<bool> GetIsDistanceAlgorithmEditable() const;
 
+	bool IsAtomAttenuationShapeSelected() const;
 };

@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "2.5.1-0+UE5_LE",
+	"VersionName": "2.6.1.1-0+UE5_LE",
 	"FriendlyName": "CriWare ADX Niagara",
 	"Description": "Adds support for ADX sound playback to Niagara",
 	"Category": "CriWare",

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -32,6 +32,7 @@
 #include "Modules/ModuleManager.h"
 
 #include "CriWare.h"
+#include "CriWareCoreSettings.h"
 #include "Atom/Profiling/AtomMonitor.h"
 #include "Atom/AtomRuntimeManager.h"
 #include "Atom/AtomRuntime.h"
@@ -60,7 +61,7 @@ void FAtomStatusBarMenuCommands::RegisterCommands()
 	UI_COMMAND(ViewAtomStatistics, "View Runtime Statistics", "Opens the Runtime Statistics panel.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewAtomResourceUsage, "View Resource Usage", "Opens the Resource Usage panel.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(OpenAtomMonitor, "Open Atom Monitor", "Opens the Atom Monitor panel. Monitor also enables remote ADX In-Game previewer and profilers.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(StartAtomMonitor, "Start In-Game Preview", "Enables remote ADX In-Game previewer and profilers.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(StartAtomMonitor, "Start In-Game Preview", "Enables remote ADX In-Game previewer and profilers. Requires 'Use In Game Preview' to be enabled in Project Settings > CriWare > ADX Atom.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(StopAtomMonitor, "Stop In-Game Preview", "Disables remote ADX In-Game previewer and profilers.", EUserInterfaceActionType::Button, FInputChord());
 
 
@@ -91,7 +92,11 @@ void FAtomStatusBarMenuCommands::RegisterCommands()
 
 	ActionList->MapAction(
 		StartAtomMonitor,
-		FExecuteAction::CreateStatic(&FAtomStatusBarMenuCommands::StartStopAtomMonitor_Clicked)
+		FExecuteAction::CreateStatic(&FAtomStatusBarMenuCommands::StartStopAtomMonitor_Clicked),
+		FCanExecuteAction::CreateLambda([]()
+		{
+			return GetDefault<UCriWareCoreSettings>()->bUseInGamePreview;
+		})
 	);
 
 	ActionList->MapAction(

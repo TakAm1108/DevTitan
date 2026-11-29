@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -102,7 +102,7 @@ UObject* UAtomCueSheetFactory::FactoryCreateBinary(
 						uint16 NumWaveBankSlots = CueSheetResource->GetNumWaveBankSlots();
 						if (AtomCueSheet->WaveBanks.Num() != NumWaveBankSlots)
 						{
-							AtomCueSheet->WaveBanks.AddDefaulted(NumWaveBankSlots);
+							AtomCueSheet->WaveBanks.SetNum(NumWaveBankSlots);
 						}
 
 						// Create sub cues.

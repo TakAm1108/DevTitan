@@ -1,4 +1,4 @@
-﻿
+
 using UnrealBuildTool;
 
 public class CriWareAtomWidgets : ModuleRules
@@ -11,6 +11,7 @@ public class CriWareAtomWidgets : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CriWareAtomWidgetsCore",
 				"SignalProcessing",
 				"AudioPlatformConfiguration",
 			}

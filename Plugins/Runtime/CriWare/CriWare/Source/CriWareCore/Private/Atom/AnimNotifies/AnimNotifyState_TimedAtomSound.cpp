@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -12,8 +12,10 @@
 
 #include "Atom/AnimNotifies/AnimNotifyState_TimedAtomSound.h"
 
+#include "GameFramework/WorldSettings.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Kismet/GameplayStatics.h"
 
 #if WITH_EDITOR
 #include "Logging/MessageLog.h"
@@ -39,15 +41,8 @@ UAnimNotifyState_TimedAtomSound::UAnimNotifyState_TimedAtomSound()
 #endif // WITH_EDITORONLY_DATA
 }
 
-void UAnimNotifyState_TimedAtomSound::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration)
-{
-}
-
 void UAnimNotifyState_TimedAtomSound::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    NotifyBegin(MeshComp, Animation, TotalDuration);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Don't call super to avoid call back in to blueprints
 	if (Sound && MeshComp)
 	{
@@ -88,20 +83,60 @@ void UAnimNotifyState_TimedAtomSound::NotifyBegin(USkeletalMeshComponent* MeshCo
 		if (AtomComponent)
 		{
 			AtomComponent->StopDelayed(TotalDuration);
+			AtomComponentMap.Add(MeshComp, AtomComponent);
+
+			FInstanceProgressInfo& NewInfo = ProgressInfoMap.Add(MeshComp);
+			NewInfo.Duration = TotalDuration;
+			NewInfo.Elapsed = 0.0f;
 		}
 	}
 }
 
-void UAnimNotifyState_TimedAtomSound::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotifyState_TimedAtomSound::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    NotifyEnd(MeshComp, Animation);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Don't call super to avoid call back in to blueprints
+
+	if (TObjectPtr<UAtomComponent>* AtomComponentPtr = AtomComponentMap.Find(MeshComp))
+	{
+		if (UAtomComponent* AtomComponent = *AtomComponentPtr)
+		{
+			AtomComponent->Stop();
+		}
+	}
+
+	ProgressInfoMap.Remove(MeshComp);
+	AtomComponentMap.Remove(MeshComp);
+}
+
+void UAnimNotifyState_TimedAtomSound::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
+{
+	// Don't call super to avoid call back in to blueprints
+
+	// Advance the delay to maintain the sound in case the end event is not called. 
+	// apply scaling and time dilation if applyed.
+	if (FInstanceProgressInfo* ProgressInfo = ProgressInfoMap.Find(MeshComp))
+	{
+		const float RateScale = bApplyRateScale ? FMath::Abs(Animation->RateScale) : 1.0f;
+		ProgressInfo->Elapsed += FrameDeltaTime * RateScale;
+
+		if (TObjectPtr<UAtomComponent>* AtomComponentPtr = AtomComponentMap.Find(MeshComp))
+		{
+			if (UAtomComponent* AtomComponent = *AtomComponentPtr)
+			{
+				float CurrentTimeDilation = 1.0f;
+				if (UWorld* World = MeshComp->GetWorld())
+				{
+					if (AWorldSettings* WorldSettings = World->GetWorldSettings())
+					{
+						CurrentTimeDilation = WorldSettings->TimeDilation;
+					}
+				}
+
+				const float RemainingDuration = (FMath::Max(ProgressInfo->Duration, SMALL_NUMBER) - ProgressInfo->Elapsed) / RateScale / CurrentTimeDilation;
+				AtomComponent->StopDelayed(RemainingDuration);
+			}
+		}
+	}
 }
 
 FString UAnimNotifyState_TimedAtomSound::GetNotifyName_Implementation() const

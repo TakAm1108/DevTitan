@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/AtomVirtualLoop.h"
 
 #include "Atom/AtomActiveSound.h"
@@ -46,13 +46,21 @@ UE_TRACE_EVENT_BEGIN(CriWareAtom, VirtualLoopVirtualize)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(uint64, ComponentId)
+	UE_TRACE_EVENT_FIELD(uint64, ComponentID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, VirtualLoopIsVirtualizedPing)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint64, ComponentID)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(CriWareAtom, VirtualLoopUpdate)
 	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 	UE_TRACE_EVENT_FIELD(float, TimeVirtualized)
 	UE_TRACE_EVENT_FIELD(float, PlaybackTime)
@@ -140,7 +148,7 @@ bool FAtomVirtualLoop::Virtualize(FAtomActiveSound& InActiveSound, FAtomRuntime&
 				<< VirtualLoopVirtualize.RuntimeID(static_cast<uint32>(AtomRuntime->GetAtomRuntimeID()))
 				<< VirtualLoopVirtualize.Timestamp(FPlatformTime::Cycles64())
 				<< VirtualLoopVirtualize.PlayOrder(ActiveSound->GetPlayOrder())
-				<< VirtualLoopVirtualize.ComponentId(ActiveSound->GetAtomComponentID())
+				<< VirtualLoopVirtualize.ComponentID(ActiveSound->GetAtomComponentID())
 				<< VirtualLoopVirtualize.Name(Sound ? *Sound->GetPathName() : TEXT("N/A"));
 		}
 	}
@@ -255,6 +263,10 @@ bool FAtomVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 	ActiveSound->PlaybackTime += DeltaTimePitchCorrected;
 	TimeVirtualized += DeltaTimePitchCorrected;
 
+#if ATOM_PROFILERTRACE_ENABLED
+	IsVirtualizedPingTimeSec += DeltaTime;
+#endif
+
 	const float UpdateDelta = TimeSinceLastUpdate + DeltaTime;
 	if (bForceUpdate)
 	{
@@ -285,6 +297,19 @@ bool FAtomVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 			const FTransform& Transform = ActiveSound->Transform;
 			const FVector& Location = Transform.GetLocation();
 			const FRotator Rotator = Transform.GetRotation().Rotator();
+
+			if (IsVirtualizedPingTimeSec >= IsVirtualizedPingWaitTimeSec)
+			{
+				UE_TRACE_LOG(CriWareAtom, VirtualLoopIsVirtualizedPing, AtomChannel)
+					<< VirtualLoopIsVirtualizedPing.RuntimeID(static_cast<uint32>(AtomRuntime->GetAtomRuntimeID()))
+					<< VirtualLoopIsVirtualizedPing.Timestamp(FPlatformTime::Cycles64())
+					<< VirtualLoopIsVirtualizedPing.PlayOrder(ActiveSound->GetPlayOrder())
+					<< VirtualLoopIsVirtualizedPing.ComponentID(ActiveSound->GetAtomComponentID())
+					<< VirtualLoopIsVirtualizedPing.Name(Sound ? *Sound->GetPathName() : TEXT("N/A"));
+
+				IsVirtualizedPingTimeSec = 0.0f;
+			}
+
 			UE_TRACE_LOG(CriWareAtom, VirtualLoopUpdate, AtomChannel)
 				<< VirtualLoopUpdate.RuntimeID(static_cast<uint32>(AtomRuntime->GetAtomRuntimeID()))
 				<< VirtualLoopUpdate.Timestamp(FPlatformTime::Cycles64())
@@ -337,7 +362,7 @@ void FAtomVirtualLoop::OnTraceStarted()
 				<< VirtualLoopVirtualize.RuntimeID(static_cast<uint32>(AtomRuntme->GetAtomRuntimeID()))
 				<< VirtualLoopVirtualize.Timestamp(FPlatformTime::Cycles64())
 				<< VirtualLoopVirtualize.PlayOrder(ActiveSound->GetPlayOrder())
-				<< VirtualLoopVirtualize.ComponentId(ActiveSound->GetAtomComponentID())
+				<< VirtualLoopVirtualize.ComponentID(ActiveSound->GetAtomComponentID())
 				<< VirtualLoopVirtualize.Name(Sound ? *Sound->GetPathName() : TEXT("N/A"));
 		}
 	}

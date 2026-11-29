@@ -1,20 +1,27 @@
-﻿
+
 #include "Views/TableDashboardViewFactory.h"
 
 #include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Templates/SharedPointer.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#endif // WITH_EDITOR
 
+#include "AtomInsightsStyle.h"
 #include "AtomInsightsTraceProviderBase.h"
 
 #if WITH_EDITOR
 #include "Atom/AtomRuntimeManager.h"
 #include "AtomInsightsDashboardAssetCommands.h"
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "AtomInsightsDetailsSelectionManager.h"
+#include "ICriWareAtomInsightsModule.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AtomInsights"
@@ -25,7 +32,10 @@ namespace Atom::Insights
 	{
 		Data = InData;
 		Factory = InFactory;
-		SMultiColumnTableRow<TSharedPtr<IDashboardDataViewEntry>>::Construct(FSuperRowType::FArguments(), InOwnerTable);
+
+		FSuperRowType::FArguments Args = InArgs._Style != nullptr ? FSuperRowType::FArguments().Style(InArgs._Style) : FSuperRowType::FArguments();
+
+		SMultiColumnTableRow<TSharedPtr<IDashboardDataViewEntry>>::Construct(Args, InOwnerTable);
 	}
 
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::SRowWidget::GenerateWidgetForColumn(const FName& Column)
@@ -36,17 +46,56 @@ namespace Atom::Insights
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column)
 	{
 		const FColumnData& ColumnData = GetColumns()[Column];
-		const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
+		const FText ValueText = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
+		const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
-		if (ValueText.IsEmpty())
+		if (ValueText.IsEmpty() && IconName == NAME_None)
 		{
 			return SNullWidget::NullWidget;
 		}
 
 		return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().Padding(2)
+
+		// Icon
+		+ SHorizontalBox::Slot()
+		.Padding(0.0f, 2.0f)
+		.HAlign(ColumnData.Alignment)
+		.AutoWidth()
 		[
-			SNew(STextBlock)
+			ColumnData.GetIconName.IsSet()
+
+			? SNew(SImage)
+			.Image_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return FSlateStyle::Get().GetBrush(ColumnData.GetIconName(InRowData.Get()));
+			})
+			.ColorAndOpacity_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetIconColor.IsSet() ? ColumnData.GetIconColor(InRowData.Get()) : FLinearColor::White;
+			})
+			.ToolTipText_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetIconTooltip.IsSet() ? ColumnData.GetIconTooltip(InRowData.Get()) : FText::GetEmpty();
+			})
+			.Visibility_Lambda([this, InRowData, Column]()
+			{
+				const FColumnData& ColumnData = GetColumns()[Column];
+				return ColumnData.GetIconName(InRowData.Get()) == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+			})
+
+			: SNullWidget::NullWidget
+		]
+
+		+ SHorizontalBox::Slot()
+		.Padding(IconName != NAME_None ? 10.0f : 0.0f, 2.0f)
+		.FillWidth(0.9f)
+		[
+			ValueText.IsEmpty()
+
+			? SNew(STextBlock)
 			.Text_Lambda([this, InRowData, Column]()
 			{
 				const FColumnData& ColumnData = GetColumns()[Column];
@@ -54,6 +103,8 @@ namespace Atom::Insights
 
 				return ValueText;
 			})
+
+			: SNullWidget::NullWidget
 		];
 	}
 
@@ -79,9 +130,64 @@ namespace Atom::Insights
 
 	void FTraceTableDashboardViewFactory::OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode)
 	{
+		// Sorting can be disabled on specified columns
+		if (!IsColumnSortable(InColumnId))
+		{
+			return;
+		}
+
 		SortByColumn = InColumnId;
 		SortMode = InSortMode;
 		RequestSort();
+	}
+
+	TSharedRef<SWidget> FTraceTableDashboardViewFactory::CreateHorizontalScrollBox()
+	{
+		if (!FilteredEntriesListView.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		return SNew(SScrollBox)
+				.Orientation(EOrientation::Orient_Horizontal)
+			
+				+ SScrollBox::Slot()
+				.Padding(0)
+				.FillSize(1.0f)
+				.HAlign(HAlign_Fill)
+				[
+					FilteredEntriesListView->AsShared()
+				];
+	}
+
+	TSharedRef<SWidget> FTraceTableDashboardViewFactory::CreateSettingsButtonWidget()
+	{
+		// Override OnGetSettingsMenuContent in derived class to enable the settings menu widget
+		if (OnGetSettingsMenuContent() == SNullWidget::NullWidget)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		return SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.OnGetMenuContent(this, &FTraceTableDashboardViewFactory::OnGetSettingsMenuContent)
+			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
+			.HasDownArrow(false)
+			.ToolTipText(OnGetSettingsMenuToolTip())
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AtomInsights.Icon.Settings"))
+				]
+			];
 	}
 
 	TSharedPtr<SWidget> FTraceTableDashboardViewFactory::OnConstructContextMenu()
@@ -107,7 +213,8 @@ namespace Atom::Insights
 			[](const TPair<FName, FColumnData>& ColumnInfo) { return ColumnInfo.Key; });
 
 		SAssignNew(HeaderRowWidget, SHeaderRow)
-		.CanSelectGeneratedColumn(true); // Allows for showing/hiding columns
+		.CanSelectGeneratedColumn(true) // Allows for showing/hiding columns
+		.OnHiddenColumnsListChanged(this, &FTraceTableDashboardViewFactory::OnHiddenColumnsListChanged);
 
 		// This only works if header row columns are added with slots and not programmatically
 		// check in SHeaderRow::Construct: for ( FColumn* const Column : InArgs.Slots ) for more info
@@ -138,13 +245,19 @@ namespace Atom::Insights
 	{
 		if (!DashboardWidget.IsValid())
 		{
-			FilteredEntriesListView = SNew(SListView<TSharedPtr<IDashboardDataViewEntry>>)
+			FilterBarButton = CreateFilterBarButtonWidget();
+
+			FilteredEntriesListView = SNew(SScrollableListView<TSharedPtr<IDashboardDataViewEntry>>)
 			.ListItemsSource(&DataViewEntries)
 			.OnContextMenuOpening(this, &FTraceTableDashboardViewFactory::OnConstructContextMenu)
 			.OnSelectionChanged(this, &FTraceTableDashboardViewFactory::OnSelectionChanged)
+			.OnListViewScrolled(this, &FTraceTableDashboardViewFactory::OnListViewScrolled)
+			.OnFinishedScrolling(this, &FTraceTableDashboardViewFactory::OnFinishedScrolling)
+			.ClearSelectionOnClick(ClearSelectionOnClick())
 			.OnGenerateRow_Lambda([this](TSharedPtr<IDashboardDataViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
 			{
-				return SNew(SRowWidget, OwnerTable, Item, AsShared());
+				return SNew(SRowWidget, OwnerTable, Item, AsShared())
+					.Style(GetRowStyle());
 			})
 			.HeaderRow
 			(
@@ -163,29 +276,63 @@ namespace Atom::Insights
 			.Padding(0, 2)
 			[
 				SNew(SHorizontalBox)
+
+				// Optional : Filters menu
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FilterBarButton.IsValid() ? 3.0f : 0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SVerticalBox)
+						
+					+ SVerticalBox::Slot()
+					.MaxHeight(30.0f)
+					[
+						FilterBarButton.IsValid() ? FilterBarButton.ToSharedRef() : SNullWidget::NullWidget
+					]
+				]
+
+				// Search box
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				[
-					SAssignNew(SearchBoxWidget, SSearchBox)
-					.SelectAllTextWhenFocused(true)
-					.HintText(LOCTEXT("TableDashboardView_SearchBoxHintText", "Filter"))
-					.MinDesiredWidth(100)
-					.OnTextChanged(this, &FTraceTableDashboardViewFactory::SetSearchBoxFilterText)
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.MaxHeight(FSlateStyle::Get().GetSearchBoxMaxHeight())
+					.Padding(0.0f, 4.0f, 0.0f, 4.0f)
+					[
+						SAssignNew(SearchBoxWidget, SSearchBox)
+						.SelectAllTextWhenFocused(true)
+						.HintText(LOCTEXT("TableDashboardView_SearchBoxHintText", "Filter"))
+						.MinDesiredWidth(100)
+						.OnTextChanged(this, &FTraceTableDashboardViewFactory::SetSearchBoxFilterText)
+					]
+				]
+
+				// Optional : Active filters area
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					CreateFilterBarWidget()
+				]
+
+				// Empty Spacing
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+
+				// Optional : Settings button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				[
+					CreateSettingsButtonWidget()
 				]
 			]
 			+ SVerticalBox::Slot()
 			.FillHeight(1.0f)
 			.Padding(0, 2)
 			[
-				SNew(SScrollBox)
-				.Orientation(EOrientation::Orient_Horizontal)
-				+ SScrollBox::Slot()
-				.Padding(0)
-				.FillSize(1.0f)
-				.HAlign(HAlign_Fill)
-				[
-					FilteredEntriesListView->AsShared()
-				]
+				EnableHorizontalScrollBox() ? CreateHorizontalScrollBox() : FilteredEntriesListView->AsShared()
 			];
 		}
 
@@ -216,21 +363,27 @@ namespace Atom::Insights
 	{
 		for (TSharedPtr<FTraceProviderBase> Provider : Providers)
 		{
-			if (Provider.IsValid())
+			if (!Provider.IsValid())
 			{
-				const FName ProviderName = Provider->GetName();
-				if (const uint64* CurrentUpdateID = UpdateIds.Find(ProviderName))
-				{
-					const uint64 LastUpdateID = Provider->GetLastUpdateID();
-					if (*CurrentUpdateID != LastUpdateID)
-					{
-						UpdateFilterReason = EProcessReason::EntriesUpdated;
-					}
-				}
-				else
+				continue;
+			}
+
+			if (Provider->ShouldForceUpdate())
+			{
+				Provider->ResetShouldForceUpdate();
+
+				UpdateFilterReason = EProcessReason::EntriesUpdated;
+			}
+			else if (const uint64* CurrentUpdateID = UpdateIds.Find(Provider->GetName()))
+			{
+				if (*CurrentUpdateID != Provider->GetLastUpdateID())
 				{
 					UpdateFilterReason = EProcessReason::EntriesUpdated;
 				}
+			}
+			else
+			{
+				UpdateFilterReason = EProcessReason::EntriesUpdated;
 			}
 		}
 
@@ -241,12 +394,9 @@ namespace Atom::Insights
 			{
 				for (TSharedPtr<FTraceProviderBase> Provider : Providers)
 				{
-					if (Provider.IsValid())
-					{
-						const FName ProviderName = Provider->GetName();
-						const uint64 LastUpdateID = Provider->GetLastUpdateID();
-						UpdateIds.FindOrAdd(ProviderName) = LastUpdateID;
-					}
+					const FName ProviderName = Provider->GetName();
+					const uint64 LastUpdateID = Provider->GetLastUpdateID();
+					UpdateIds.FindOrAdd(ProviderName) = LastUpdateID;
 				}
 			}
 
@@ -261,9 +411,9 @@ namespace Atom::Insights
 			{
 				TArray<TSharedPtr<IDashboardDataViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
 
-				if (FAtomRuntimeManager * Manager = FAtomRuntimeManager::Get())
+				if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
 				{
-					Manager->IterateOverAllRuntimes([this, &SelectedItems, InElapsed](FAtomRuntimeId RuntimeID, FAtomRuntime* Runtime)
+					AtomRuntimeManager->IterateOverAllRuntimes([this, &SelectedItems, InElapsed](FAtomRuntimeId RuntimeID, FAtomRuntime* Runtime)
 					{
 						DebugDraw(InElapsed, SelectedItems, RuntimeID);
 					});
@@ -284,12 +434,17 @@ namespace Atom::Insights
 
 	FTraceTableDashboardViewFactory::~FTraceTableDashboardViewFactory()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	FText FSoundAssetDashboardEntry::GetDisplayName() const
 	{
-		return FText::FromString(FSoftObjectPath(Name).ToString());
+		if (FSoftObjectPath(Name).IsSubobject())
+		{
+			return FText::FromString(FSoftObjectPath(Name).GetAssetName() + TEXT(":") + FSoftObjectPath(Name).GetSubPathString());
+		}
+
+		return FText::FromString(FSoftObjectPath(Name).GetAssetName());
 	}
 
 	const UObject* FSoundAssetDashboardEntry::GetObject() const
@@ -310,15 +465,52 @@ namespace Atom::Insights
 	TSharedRef<SWidget> FTraceObjectTableDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column)
 	{
 		const FColumnData& ColumnData = GetColumns()[Column];
-		const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
+		const FText ValueText = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
+		const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
-		if (ValueText.IsEmpty())
+		if (ValueText.IsEmpty() && IconName == NAME_None)
 		{
 			return SNullWidget::NullWidget;
 		}
 
 		return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().Padding(2)
+
+			// Icon
+			+ SHorizontalBox::Slot()
+			.Padding(0.0f, 2.0f)
+			.HAlign(ColumnData.Alignment)
+			.AutoWidth()
+			[
+				ColumnData.GetIconName.IsSet()
+
+				? SNew(SImage)
+				.Image_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return FSlateStyle::Get().GetBrush(ColumnData.GetIconName(InRowData.Get()));
+				})
+				.ColorAndOpacity_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return ColumnData.GetIconColor.IsSet() ? ColumnData.GetIconColor(InRowData.Get()) : FLinearColor::White;
+				})
+				.ToolTipText_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return ColumnData.GetIconTooltip.IsSet() ? ColumnData.GetIconTooltip(InRowData.Get()) : FText::GetEmpty();
+				})
+				.Visibility_Lambda([this, InRowData, Column]()
+				{
+					const FColumnData& ColumnData = GetColumns()[Column];
+					return ColumnData.GetIconName(InRowData.Get()) == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
+				})
+
+				: SNullWidget::NullWidget
+		]
+
+		+ SHorizontalBox::Slot()
+		.Padding(IconName != NAME_None ? 10.0f : 0.0f, 2.0f)
+		.FillWidth(0.9f)
 		[
 			SNew(STextBlock)
 			.Text_Lambda([this, InRowData, Column]()
@@ -328,12 +520,9 @@ namespace Atom::Insights
 
 				return ValueText;
 			})
-			.ColorAndOpacity_Lambda([this, InRowData, Column]()
+			.ColorAndOpacity_Lambda([this, InRowData]()
 			{
-				const FColumnData& ColumnData = GetColumns()[Column];
-				return ColumnData.GetDisplayColor
-					? ColumnData.GetDisplayColor(InRowData.Get())
-					: GetRowColor(InRowData.ToSharedPtr());
+				return GetRowColor(InRowData.ToSharedPtr());
 			})
 			.OnDoubleClicked_Lambda([this, InRowData](const FGeometry& MyGeometry, const FPointerEvent& PointerEvent)
 			{
@@ -418,6 +607,31 @@ namespace Atom::Insights
 		}
 
 		return DashboardWidget->AsShared();
+	}
+
+	void FTraceObjectTableDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
+	{
+#if WITH_EDITOR
+		// Notify the details panel that a new asset has been selected
+		Atom::Insights::FAtomInsightsDetailsSelectionManager& SelectionManager = ICriWareAtomInsightsModule::GetChecked().GetDetailsSelectionManager();
+
+		TObjectPtr<UObject> SelectedAssetPtr = nullptr;
+
+		const TArray<UObject*> Assets = GetSelectedEditableAssets();
+		if (Assets.Num() > 0)
+		{
+			SelectedAssetPtr = Assets[0];
+		}
+
+		if (SelectedAssetPtr)
+		{
+			SelectionManager.SetSelectedAsset(SelectedAssetPtr);
+		}
+		else if (SelectInfo != ESelectInfo::Type::Direct)
+		{
+			SelectionManager.ClearSelection();
+		}
+#endif // WITH_EDITOR
 	}
 
 #if WITH_EDITOR

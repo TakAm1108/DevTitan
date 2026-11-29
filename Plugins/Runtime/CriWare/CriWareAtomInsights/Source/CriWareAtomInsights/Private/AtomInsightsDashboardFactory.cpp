@@ -1,22 +1,21 @@
-﻿
+
 #include "AtomInsightsDashboardFactory.h"
 
-#include "Editor.h"
-#include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
 #include "Internationalization/Text.h"
-#include "IPropertyTypeCustomization.h"
-#include "Kismet2/DebuggerCommands.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "Templates/SharedPointer.h"
-#include "ToolMenu.h"
-#include "ToolMenus.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
-
-#include "Atom/AtomRuntime.h"
-#include "Atom/AtomRuntimeManager.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSeparator.h"
 
 #include "CriWareAtomInsightsModule.h"
 #include "AtomInsightsStyle.h"
+#include "ICriWareAtomInsightsModule.h"
+#include "Cache/AtomInsightsCacheManager.h"
+#include "Messages/AtomBookmarkTraceMessages.h"
 
 #define LOCTEXT_NAMESPACE "AtomInsights"
 
@@ -32,6 +31,13 @@ namespace Atom::Insights
 		static const FText EnableThemNowText = LOCTEXT("AtomDashboard_EnableNowText", "Enable them now?");
 		static const FText TraceControllerUnavailabledWarning = LOCTEXT("AtomDashboard_TraceControllerUnavailableWarning", "The Trace Controller API is currently unavailable.");
 		static const FText TryEnablingMessagingText = LOCTEXT("AtomDashboard_TryEnablingMessagingText", "Make sure you have launched this package with the -Messaging command line argument.");
+		static const FText SaveCacheSnapshotText = LOCTEXT("AtomDashboard_SaveCacheSnapshotButton_Text", "Save Cache Snapshot");
+		static const FText SaveCacheSnapshotTooltipText = LOCTEXT("AtomDashboard_SaveCacheSnapshotButton_TooltipText", "Saves a snapshot of the Atom Insights cached data to a .utrace file containing only Atom trace events.");
+		static const FText SaveBookmarkText = LOCTEXT("AtomDashboard_BookmarkButton_Text", "Save Bookmark");
+		static const FText SaveBookmarkTooltipText = LOCTEXT("AtomDashboard_BookmarkButton_TooltipText", "Creates an 'Atom Insights' bookmark at the current cache timestamp.");
+		static const FText BookmarkLabelText = LOCTEXT("AtomDashboard_BookmarkLabelTitle_Text", "Atom Insights Bookmark");
+
+		static const FText DocumentationTooltipText = LOCTEXT("AtomDashboard_Documentation_TooltipText", "Opens ADX Atom Insights documentation.");
 	} // namespace
 
 	FAtomRuntimeId FDashboardFactory::GetRuntimeID() const
@@ -48,31 +54,42 @@ namespace Atom::Insights
 
 		DashboardTabManager = FGlobalTabmanager::Get()->NewTabManager(DockTab);
 
+		ToolbarWidgets = MakeShared<FAtomInsightsToolbarWidgets>();
+
 		TabLayout = GetDefaultTabLayout();
 
 		RegisterTabSpawners();
 
-		const TSharedRef<SWidget> TabContent = 
-			
+		const TSharedRef<SWidget> TabContent =
+
 #if !WITH_EDITOR
 			SNew(SOverlay)
 
 			+ SOverlay::Slot()
 			[
 #endif	// !WITH_EDITOR
-			
+
 				SNew(SVerticalBox)
+				// Menu bar (File | View | etc.)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
 					MakeMenuBarWidget()
 				]
+				// Main Toolbar (for general Audio Insights buttons)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MakeMainToolbarWidget()
+				]
+				// Spacing
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
 					SNew(SBox)
 					.HeightOverride(4.0f)
 				]
+				// Dashboards area
 				+ SVerticalBox::Slot()
 				[
 					DashboardTabManager->RestoreFrom(TabLayout->AsShared(), Args.GetOwnerWindow()).ToSharedRef()
@@ -95,6 +112,7 @@ namespace Atom::Insights
 		DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> TabClosed)
 		{
 			UnregisterTabSpawners();
+			ToolbarWidgets.Reset();
 		}));
 
 		return DockTab;
@@ -137,25 +155,27 @@ namespace Atom::Insights
 					const FName& FactoryName = KVP.Key;
 					const TSharedPtr<IDashboardViewFactory>& Factory = KVP.Value;
 
-					MenuBuilder.AddMenuEntry(Factory->GetDisplayName(),
+					MenuBuilder.AddMenuEntry(
+						Factory->GetDisplayName(),
 						FText::GetEmpty(),
-						FSlateStyle::Get().CreateIcon(Factory->GetIcon().GetStyleName()),
+						Factory->GetIcon(),
 						FUIAction(FExecuteAction::CreateLambda([this, FactoryName]()
 						{
 							if (DashboardTabManager.IsValid())
 							{
-								if (TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
-									!ViewportTab.IsValid())
+								const TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
+								
+								if (!ViewportTab.IsValid())
 								{
-									DashboardTabManager->TryInvokeTab(FactoryName);
+									const TSharedPtr<SDockTab> InvokedTab = DashboardTabManager->TryInvokeTab(FactoryName);
 
-									if (TSharedPtr<SDockTab> InvokedOutputMeterTab = DashboardTabManager->TryInvokeTab(FactoryName);
-										InvokedOutputMeterTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
+									if (InvokedTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
 									{
-										if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-											DefaultTabStack == EDefaultDashboardTabStack::AudioAnalyzerRack)
+										const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
+
+										if (DefaultTabStack == EDefaultDashboardTabStack::OutputMetering)
 										{
-											InvokedOutputMeterTab->SetParentDockTabStackTabWellHidden(true);
+											InvokedTab->SetParentDockTabStackTabWellHidden(true);
 										}
 									}
 								}
@@ -175,7 +195,9 @@ namespace Atom::Insights
 					);
 
 					if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-						DefaultTabStack == EDefaultDashboardTabStack::Log || DefaultTabStack == EDefaultDashboardTabStack::AudioMeters)
+						DefaultTabStack == EDefaultDashboardTabStack::Log 
+						|| DefaultTabStack == EDefaultDashboardTabStack::AudioMeters
+						|| DefaultTabStack == EDefaultDashboardTabStack::Plots)
 					{
 						MenuBuilder.AddMenuSeparator();
 					}
@@ -187,12 +209,305 @@ namespace Atom::Insights
 		return MenuBarBuilder.MakeWidget();
 	}
 
+	TSharedRef<SWidget> FDashboardFactory::MakeMainToolbarWidget()
+	{
+		return SNew(SVerticalBox)
+			// Top row: Snapshot, bookmark
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				// Save cache snapshot button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+				[
+					MakeCacheSnapshotButtonWidget()
+				]
+				// Bookmark button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+				[
+					MakeBookmarkButtonWidget()
+				]
+
+				// Documentation
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+				.HAlign(HAlign_Right)
+				[
+					CreateDocumentationButtonWidget()
+				]
+			]
+			// Bottom row: Cache controls
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				// Cache label
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(28.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheLabelWidget()
+				]
+				// Cache control: Pause button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(30.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCachePauseButtonWidget()
+				]
+				// Stop cache button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheStopButtonWidget()
+				]
+				// Resume cache button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheResumeButtonWidget()
+				]
+				// Current timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheCurrentTimestampWidget()
+				]
+				// Follow button
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheFollowButtonWidget()
+				]
+				// Begin timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheBeginTimestampWidget()
+				]
+				// Nudge back
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheNudgeBackButtonWidget()
+				]
+				// Timeline ruler
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.FillWidth(1.0f)
+				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheTimelineRulerWidget()
+				]
+				// Nudge forward
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheNudgeForwardButtonWidget()
+				]
+				// End timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheEndTimestampWidget()
+				]
+				// Separator
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+				[
+					SNew(SBox)
+					.HeightOverride(22.0f)
+					[
+						SNew(SSeparator)
+						.Orientation(Orient_Vertical)
+						.Thickness(3.0f)
+					]
+				]
+				// Cache size and duration
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheSizeAndDurationWidget()
+				]
+				// Cache settings
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					ToolbarWidgets->MakeCacheSettingsButtonWidget()
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FDashboardFactory::CreateDocumentationButtonWidget()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(DocumentationTooltipText)
+			.OnClicked_Lambda([]()
+			{
+				FPlatformProcess::LaunchURL(TEXT("https://game.criware.jp/manual/ue_pluginv2_en/latest/md__manuals_2_a_d_x_2_debug_2_atom_insight_2_atom_insight_8_i_n_t.html"), nullptr, nullptr);
+				return FReply::Handled();
+			})
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AtomInsights.Icon.Documentation"))
+					.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FDashboardFactory::MakeCacheSnapshotButtonWidget()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(SaveCacheSnapshotTooltipText)
+#if !WITH_EDITOR
+			.IsEnabled_Lambda([]()
+			{
+				return ICriWareAtomInsightsModule::IsLiveSession();
+			})
+#endif // !WITH_EDITOR
+			.OnClicked_Lambda([]()
+			{
+				IAtomInsightsTraceModule& TraceModule = FCriWareAtomInsightsModule::GetChecked().GetTraceModule();
+				TraceModule.SaveCacheSnapshot();
+
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SHorizontalBox)
+					// Save cache snapshot icon
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AtomInsights.Icon.Trace.CacheSnapshot"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					// Save cache snapshot text
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(6.0f, 1.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Center)
+						.Text(SaveCacheSnapshotText)
+					]
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FDashboardFactory::MakeBookmarkButtonWidget()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(SaveBookmarkTooltipText)
+#if !WITH_EDITOR
+			.IsEnabled_Lambda([]()
+			{
+				return ICriWareAtomInsightsModule::IsLiveSession();
+			})
+#endif // !WITH_EDITOR
+			.OnClicked_Lambda([this]()
+			{
+				CreateTraceBookmark();
+
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AtomInsights.Icon.Trace.Bookmark"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					// Save bookmark text
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(6.0f, 1.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Center)
+						.Text(SaveBookmarkText)
+					]
+				]
+			];
+	}
+
 	TSharedPtr<FTabManager::FLayout> FDashboardFactory::GetDefaultTabLayout()
 	{
 		using namespace DashboardFactoryPrivate;
 
 		TSharedRef<FTabManager::FStack> LogTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> AudioMetersTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> AudioAnalyzerRackTabStack = FTabManager::NewStack()->SetHideTabWell(true);
+		TSharedRef<FTabManager::FStack> OutputMeteringTabStack = FTabManager::NewStack()->SetHideTabWell(true);
+		TSharedRef<FTabManager::FStack> EmptyTabStack = FTabManager::NewStack()->SetHideTabWell(true);
+		EmptyTabStack->AddTab(FName("EmptyTab"), ETabState::OpenedTab);
+		TSharedRef<FTabManager::FStack> PlotsTabStack = FTabManager::NewStack();
 
 		for (const auto& [FactoryName, Factory] : DashboardViewFactories)
 		{
@@ -212,20 +527,45 @@ namespace Atom::Insights
 				}
 				break;
 
+				case EDefaultDashboardTabStack::AudioMeters:
+				{
+					AudioMetersTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
+				case EDefaultDashboardTabStack::AudioAnalyzerRack:
+				{
+					AudioAnalyzerRackTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
+				case EDefaultDashboardTabStack::OutputMetering:
+				{
+					OutputMeteringTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
+				case EDefaultDashboardTabStack::Plots:
+				{
+					PlotsTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
 				default:
 					break;
 			}
 		}
 
-		AnalysisTabStack->SetForegroundTab(FName("MixerSources"));
+		AnalysisTabStack->SetForegroundTab(FName("Sounds"));
 
-		return FTabManager::NewLayout("AtomDashboard_Layout_v1")
+		return FTabManager::NewLayout("AtomDashboard_Layout_v3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
 			->SetOrientation(Orient_Vertical)
 			->Split
 			(
+				// Left column
 				FTabManager::NewSplitter()
 				->SetOrientation(Orient_Horizontal)
 				->Split
@@ -233,10 +573,61 @@ namespace Atom::Insights
 					LogTabStack
 					->SetSizeCoefficient(0.25f)
 				)
+
+				// Middle column
 				->Split
 				(
-					AnalysisTabStack
-					->SetSizeCoefficient(0.75f)
+					// Top
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->SetSizeCoefficient(0.6f) // Column width
+					->Split
+					(
+						FTabManager::NewSplitter()
+						->SetOrientation(Orient_Vertical)
+						->SetSizeCoefficient(0.6f) // Row width
+						->Split
+						(
+							AnalysisTabStack
+							->SetSizeCoefficient(0.58f)
+						)
+						// Bottom
+						->Split
+						(
+							// Top
+							FTabManager::NewSplitter()
+							->SetOrientation(Orient_Horizontal)
+							->SetSizeCoefficient(0.42f) // Row width
+							->Split
+							(
+								PlotsTabStack
+								->SetSizeCoefficient(0.5f)
+							)
+							// Bottom
+							->Split
+							(
+								AudioMetersTabStack
+								->SetSizeCoefficient(0.5f)
+							)
+						)
+					)
+				)
+
+				// Right column
+				->Split
+				(
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->Split
+					(
+						OutputMeteringTabStack
+						->SetSizeCoefficient(0.45f)
+					)
+					->Split
+					(
+						EmptyTabStack
+						->SetSizeCoefficient(0.55f)	
+					)
 				)
 			)
 		);
@@ -247,6 +638,16 @@ namespace Atom::Insights
 		using namespace DashboardFactoryPrivate;
 
 		DashboardWorkspace = DashboardTabManager->AddLocalWorkspaceMenuCategory(ToolName);
+
+		DashboardTabManager->RegisterTabSpawner(FName("EmptyTab"), FOnSpawnTab::CreateLambda([](const FSpawnTabArgs& Args)
+		{
+			TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+				.Clipping(EWidgetClipping::ClipToBounds);
+
+			DockTab->SetContent(SNullWidget::NullWidget);
+
+			return DockTab;
+		}));
 
 		for (const auto& KVP : DashboardViewFactories)
 		{
@@ -272,7 +673,7 @@ namespace Atom::Insights
 
 	void FDashboardFactory::RegisterViewFactory(TSharedRef<IDashboardViewFactory> InFactory)
 	{
-		if (const FName Name = InFactory->GetName(); 
+		if (const FName Name = InFactory->GetName();
 			ensureAlwaysMsgf(!DashboardViewFactories.Contains(Name), TEXT("Failed to register Atom Insights Dashboard '%s': Dashboard with name already registered"), *Name.ToString()))
 		{
 			DashboardViewFactories.Add(Name, InFactory);
@@ -289,6 +690,8 @@ namespace Atom::Insights
 				DashboardTabManager->UnregisterTabSpawner(FactoryName);
 			}
 
+			DashboardTabManager->UnregisterTabSpawner(FName("EmptyTab"));
+
 			DashboardTabManager.Reset();
 		}
 
@@ -300,7 +703,7 @@ namespace Atom::Insights
 		DashboardViewFactories.Remove(InName);
 	}
 
-	#if !WITH_EDITOR
+#if !WITH_EDITOR
 	TSharedRef<SWidget> FDashboardFactory::MakeEnableTracesOverlay()
 	{
 		using namespace DashboardFactoryPrivate;
@@ -320,7 +723,7 @@ namespace Atom::Insights
 			})
 			[
 				SNew(SVerticalBox)
-					
+
 				+ SVerticalBox::Slot()
 				.VAlign(VAlign_Top)
 				[
@@ -388,7 +791,7 @@ namespace Atom::Insights
 
 		return SNew(SButton)
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
-			.OnClicked(this, &FDashboardFactory::ToggleAutoEnableAudioTraces)
+			.OnClicked(this, &FDashboardFactory::ToggleAutoEnableAtomTraces)
 			.ToolTipText(EnableTracesDescription)
 			.ContentPadding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
 			.Visibility_Lambda([]() -> EVisibility
@@ -419,11 +822,26 @@ namespace Atom::Insights
 	FReply FDashboardFactory::ToggleAutoEnableAtomTraces()
 	{
 		IAtomInsightsTraceModule& TraceModule = FCriWareAtomInsightsModule::GetChecked().GetTraceModule();
-		TraceModule.StartTraceAnalysis(false);
+		TraceModule.StartTraceAnalysis(false, Atom::Insights::ETraceMode::Recording);
 
 		return FReply::Handled();
 	}
 #endif // !WITH_EDITOR
-} // namespace
 
+	void FDashboardFactory::CreateTraceBookmark()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		const FString BookmarkLabel = FString::Printf(TEXT("%s %d"), *BookmarkLabelText.ToString(), BookmarkIndex);
+
+		TRACE_BOOKMARK(TEXT("%s"), *BookmarkLabel);
+
+		FAtomInsightsCacheManager& CacheManager = ICriWareAtomInsightsModule::GetChecked().GetCacheManager();
+
+		const double CurrentTimestamp = CacheManager.GetCacheEndTimeStamp();
+		CacheManager.AddMessageToCache(MakeShared<FBookmarkTraceMessage>(CurrentTimestamp, FString(BookmarkLabel)));
+
+		BookmarkIndex++;
+	}
+} // namespace
 #undef LOCTEXT_NAMESPACE

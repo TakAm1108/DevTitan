@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomRuntimeAndroid.h"
 
 #include "Android/AndroidJNI.h"
@@ -14,6 +14,9 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCriWareAtomAndroid, Log, All);
 DEFINE_LOG_CATEGORY(LogCriWareAtomAndroid);
+
+extern "C" void criNcvAndroid_StopSound();
+extern "C" void criNcvAndroid_StartSound();
 
 /*
  * FAtomRuntimeAndroid Implementation
@@ -52,7 +55,8 @@ void FAtomRuntimeAndroid::SuspendContext()
 	{
 		UE_LOG(LogCriWareAtomAndroid, Display, TEXT("Suspending android Atom sound renderer"));
 
-		FCriWareApi::criAtomEx_StopSound_ANDROID();
+		Suspend(true);
+		criNcvAndroid_StopSound();
 
 		bSuspended = true;
 	}
@@ -66,7 +70,8 @@ void FAtomRuntimeAndroid::ResumeContext()
 	{
 		UE_LOG(LogCriWareAtomAndroid, Display, TEXT("Resuming android Atom sound renderer"));
 
-		FCriWareApi::criAtomEx_StartSound_ANDROID();
+		criNcvAndroid_StartSound();
+		Suspend(false);
 
 		bSuspended = false;
 	}
@@ -138,6 +143,19 @@ void FAtomRuntimeAndroid::InitializePlatformAtomLibrary()
 
 	// D-bas
 	SetupAtomDBAS();
+
+	// Android thread settings
+	//criAtom_SetServerThreadPriority_Android(AndroidSettings->AtomServerThreadPriority);
+	//criAtom_SetServerThreadAffinityMask_Android(AndroidSettings->AtomServerThreadAffinityMask);
+	//criAtom_SetOutputThreadPriority_Android(AndroidSettings->AtomOutputThreadPriority);
+	//criAtom_SetOutputThreadAffinityMask_Android(AndroidSettings->AtomOutputThreadAffinityMask);
+
+	//criFs_SetFileAccessThreadPriority_Android(AndroidSettings->FsFileAccessThreadPriority);
+	//criFs_SetFileAccessThreadAffinityMask_Android(AndroidSettings->FsFileAccessThreadAffinityMask);
+	//criFs_SetDataDecompressionThreadPriority_Android(AndroidSettings->FsDataDecompressionThreadPriority);
+	//criFs_SetDataDecompressionThreadAffinityMask_Android(AndroidSettings->FsDataDecompressionThreadAffinityMask);
+	//criFs_SetMemoryFileSystemThreadPriority_Android(AndroidSettings->FsMemoryFileSystemThreadPriority);
+	//criFs_SetMemoryFileSystemThreadAffinityMask_Android(AndroidSettings->FsMemoryFileSystemThreadAffinityMask);
 }
 
 void FAtomRuntimeAndroid::FinalizePlatformAtomLibrary()

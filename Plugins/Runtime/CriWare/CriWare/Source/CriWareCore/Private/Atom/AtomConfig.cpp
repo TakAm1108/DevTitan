@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -13,6 +13,7 @@
 #include "Atom/AtomConfig.h"
 
 #include "Serialization/CustomVersion.h"
+#include "Serialization/ArchiveProxy.h"
 #include "EditorFramework/AssetImportData.h"
 
 #if WITH_EDITOR
@@ -432,6 +433,7 @@ void UAtomDspBusSetting::Init(const CriAtomExAcfDspSettingInfo& InSettingInfo)
 	}
 
 	// Snapshots
+	DspSetting.Snapshots.Empty();
 	for (int SnapshotIndex = 0; SnapshotIndex < InSettingInfo.num_snapshots; ++SnapshotIndex)
 	{
 		CriAtomExAcfDspSettingSnapshotInfo SnapshotInfo;
@@ -561,6 +563,14 @@ struct FAtomConfigCustomVersion
 const FGuid FAtomConfigCustomVersion::GUID(0x5E386D6A, 0xA41D11E7, 0xB7FFF832, 0xE49EFF0B);
 // Register the custom version with core
 FCustomVersionRegistration GRegisterAtomConfigCustomVersion(FAtomConfigCustomVersion::GUID, FAtomConfigCustomVersion::LatestVersion, TEXT("AtomConfigVer"));
+
+// Skips the loader bulk data path so the ACF has no chunk id and can be reallocated
+class FAtomConfigBulkDataArchive : public FArchiveProxy
+{
+public:
+	FAtomConfigBulkDataArchive(FArchive& InInnerArchive) : FArchiveProxy(InInnerArchive) {}
+	virtual bool SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializationParams& Params) override { return false; }
+};
 
 /*
  * UAtomConfig class
@@ -887,8 +897,71 @@ void UAtomConfig::Serialize(FArchive& Ar)
 	}
 #endif
 
+#if CRIWARE_USE_ATOM_MONITOR
+	if (Ar.IsLoading())
+	{
+		const int ExtraAcfSize = FCriWareApi::criAtomEx_GetExtraWorkSizeForRegisterAcfData();
+
+		// Load ACF data
+		if (Ar.IsLoadingFromCookedPackage())
+		{
+			FAtomConfigBulkDataArchive BulkDataAr(Ar);
+			RawData.Serialize(BulkDataAr, this, INDEX_NONE, false);
+		}
+		else
+		{
+			RawData.Serialize(Ar, this, INDEX_NONE, false);
+		}
+
+		const int AcfSize = RawData.GetBulkDataSize();
+		if (AcfSize > 0)
+		{
+			// Add extra size for registration
+			RawData.Lock(LOCK_READ_WRITE);
+			RawData.Realloc(AcfSize + ExtraAcfSize);
+			RawData.Unlock();
+		}
+	}
+	else if (Ar.IsSaving() || Ar.IsCooking())
+	{
+		const int ExtraAcfSize = FCriWareApi::criAtomEx_GetExtraWorkSizeForRegisterAcfData();
+		const int AcfSizeWithExtra = RawData.GetBulkDataSize();
+
+		if (AcfSizeWithExtra > 0)
+		{
+			// Remove extra size for serialization
+			RawData.Lock(LOCK_READ_WRITE);
+			RawData.Realloc(AcfSizeWithExtra - ExtraAcfSize);
+			RawData.Unlock();
+		}
+
+		// Save ACF data
+		if (Ar.IsCooking())
+		{
+			FAtomConfigBulkDataArchive BulkDataAr(Ar);
+			RawData.Serialize(BulkDataAr, this, INDEX_NONE, false);
+		}
+		else
+		{
+			RawData.Serialize(Ar, this, INDEX_NONE, false);
+		}
+
+		if (AcfSizeWithExtra > 0)
+		{
+			// Restore extra size
+			RawData.Lock(LOCK_READ_WRITE);
+			RawData.Realloc(AcfSizeWithExtra);
+			RawData.Unlock();
+		}
+	}
+	else
+	{
+		RawData.Serialize(Ar, this, INDEX_NONE, false);
+	}
+#else
 	// Serialize ACF data
 	RawData.Serialize(Ar, this);
+#endif
 };
 
 void UAtomConfig::PostRename(UObject* OldOuter, FName OldName)
@@ -951,43 +1024,20 @@ void UAtomDspBusSetting::GetDspBusEndPointInfoFromAcfDspBusInfo(
 	EAtomSoundRendererType& OutSoundRendererType,
 	EAtomSoundfieldRendererType& OutSoundfieldRendererType)
 {
+	// Determine speaker channel map.
 	OutSpeakerChannelMap = FAtomRuntime::GetSpeakerChannelMapFromAtomSpeakerMapping(InBusInfo.speaker_mapping);
-	OutSoundRendererType = EAtomSoundRendererType::Default;
-	OutSoundfieldRendererType = EAtomSoundfieldRendererType::Default;
-
-	// Determine output renderer type.
-	switch (InBusInfo.output_type)
-	{
-	case CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_NONE:
-		OutSoundRendererType = EAtomSoundRendererType::Muted;
-		break;
-	case CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_MAIN:
-		OutSoundRendererType = EAtomSoundRendererType::Main;
-		break;
-	case CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_MAIN_PASSTHROUGH:
-		OutSoundRendererType = EAtomSoundRendererType::Main;
-		OutSoundfieldRendererType = EAtomSoundfieldRendererType::Passthrough;
-		break;
-	case CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PAD_HAPTIC:
-		OutSoundRendererType = EAtomSoundRendererType::Haptic;
-		break;
-	case CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PAD_SPEAKER:
-		OutSoundRendererType = EAtomSoundRendererType::Pad;
-		break;
-	case CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PERSONAL:
-		OutSoundRendererType = EAtomSoundRendererType::User;
-		break;
-	case CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PERSONAL_PASSTHROUGH:
-		OutSoundRendererType = EAtomSoundRendererType::User;
-		OutSoundfieldRendererType = EAtomSoundfieldRendererType::Passthrough;
-		break;
-	default:
-		OutSoundRendererType = EAtomSoundRendererType::Default;
-		break;
-	}
+	
+	// Determine sound renderer type.
+	OutSoundRendererType = FAtomRuntime::GetSoundRendererFromAtomExDspBusOuputType(InBusInfo.output_type);
 
 	// Determine spatialization encoding type.
-	if (OutSoundfieldRendererType != EAtomSoundfieldRendererType::Passthrough)
+	OutSoundfieldRendererType = EAtomSoundfieldRendererType::Default;
+	if (InBusInfo.output_type == CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_MAIN_PASSTHROUGH ||
+		InBusInfo.output_type == CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_PERSONAL_PASSTHROUGH)
+	{
+		OutSoundfieldRendererType = EAtomSoundfieldRendererType::Passthrough;
+	}
+	else
 	{
 		switch (InBusInfo.speaker_mapping)
 		{

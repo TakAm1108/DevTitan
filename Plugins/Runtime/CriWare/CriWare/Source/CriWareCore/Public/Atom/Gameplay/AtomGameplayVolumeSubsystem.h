@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Templates/SharedPointer.h"
@@ -29,8 +29,8 @@ struct FAtomGameplayActiveSoundInfo
 	// Current interior values
 	float CurrentInteriorVolume = 1.f;
 	float SourceInteriorVolume = 1.f;
-	float CurrentInteriorLPF = MAX_FILTER_FREQUENCY;
-	float SourceInteriorLPF = MAX_FILTER_FREQUENCY;
+	float CurrentInteriorLPF = ATOM_MAX_FILTER_FREQUENCY;
+	float SourceInteriorLPF = ATOM_MAX_FILTER_FREQUENCY;
 
 	TArray<TSharedPtr<FAtomProxyVolumeMutator>> CurrentMutators;
 

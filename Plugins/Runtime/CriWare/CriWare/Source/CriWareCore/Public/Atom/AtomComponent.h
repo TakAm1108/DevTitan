@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -812,7 +812,7 @@ public:
 	 * Sets multiple source attenuation positions if spatialization is enabled.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetMultiplePositions(TArray<FTransform> Positions, EAtomMultiPositionType MultiPositionType);
+	CRIWARECORE_API void SetMultiplePositions(TArray<FTransform> Positions, EAtomMultiPositionType MultiPositionType, float DensityHeadroomScale = 0.0f);
 
 	/** Modulates in realtime the desired AISAC control value.
 	 * This multiply with the base control value and with any routed modulation.
@@ -1053,7 +1053,7 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	/** Utility function that updates which texture is displayed on the sprite dependent on the properties of the Atom Component. */
-	CRIWARECORE_API void UpdateSpriteTexture();
+	CRIWARECORE_API virtual void UpdateSpriteTexture();
 #endif
 
 	// Used for processing queue commands

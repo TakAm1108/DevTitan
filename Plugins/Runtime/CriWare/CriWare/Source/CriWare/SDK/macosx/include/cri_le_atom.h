@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI Atom
  * Module   : Library User's Header
- * File     : cri_atom.h
+ * File     : cri_le_atom.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_atom.h
+ *	\file		cri_le_atom.h
  */
 
 /* 多重定義防止					*/
@@ -32,25 +32,16 @@
 /* バージョン情報 */
 /* Version Number */
 #define CRI_ATOM_VER_NAME		"CRI Atom (LE)"
-#define CRI_ATOM_VER_NUM		"2.30.191"
+#define CRI_ATOM_VER_NUM		"2.31.204"
 #define CRI_ATOM_VER_MAJOR		(2)
-#define CRI_ATOM_VER_MINOR		(30)
-#define CRI_ATOM_VER_PATCH		(191)
+#define CRI_ATOM_VER_MINOR		(31)
+#define CRI_ATOM_VER_PATCH		(204)
 #define CRI_ATOM_VER_RELEASE	(0)
 #define CRI_ATOM_VER_REVISION	(0)
 
 /*==========================================================================
  *      CRI Atom API
  *=========================================================================*/
-#if defined(XPT_TGT_ANDROID) || defined(XPT_TGT_IOS) || defined(XPT_TGT_IPHONE)
-#define CRIATOM_DEFAULT_OUTPUT_CHANNELS				(2)
-#define CRIATOM_DEFAULT_OUTPUT_SAMPLING_RATE		(48000)
-#define CRIATOM_DEFAULT_INPUT_MAX_CHANNELS			(2)
-#define CRIATOM_DEFAULT_INPUT_MAX_SAMPLING_RATE		(48000)
-#define CRIATOM_DEFAULT_DECODE_LATENCY				(0)
-#define CRIATOM_DEFAULT_DBAS_MAX_STREAMS			(8)
-#define CRIATOM_SOUND_RENDERER_DEFAULT				(CRIATOM_SOUND_RENDERER_ASR)
-#else
 #define CRIATOM_DEFAULT_OUTPUT_CHANNELS				(6)
 #define CRIATOM_DEFAULT_OUTPUT_SAMPLING_RATE		(48000)
 #define CRIATOM_DEFAULT_INPUT_MAX_CHANNELS			(2)
@@ -58,7 +49,6 @@
 #define CRIATOM_DEFAULT_DECODE_LATENCY				(0)
 #define CRIATOM_DEFAULT_DBAS_MAX_STREAMS			(8)
 #define CRIATOM_SOUND_RENDERER_DEFAULT				(CRIATOM_SOUND_RENDERER_ASR)
-#endif
 
 /*==========================================================================
  *      CRI Atom Player API
@@ -3726,20 +3716,24 @@ void CRIAPI criAtom_ChangeDefaultChannelConfig(
  * \par 説明:
  * 指定したチャンネル数の音声データについて、チャンネルの読み込み順序を変更します。<br>
  * Atomライブラリは、デフォルト状態では音声データが以下のチャンネル順序でインターリーブされていると想定して動作します。<br>
- * |チャンネル番号	| 想定されるチャンネル		|
- * |---				|---						|
- * |0				| レフト					|
- * |1				| ライト					|
- * |2				| センター					|
- * |3				| LFE						|
- * |4				| サラウンドレフト			|
- * |5				| サラウンドライト			|
- * |6				| サラウンドバックレフト	|
- * |7				| サラウンドバックライト	|
- * |8				| トップフロントレフト		|
- * |9				| トップフロントライト		|
- * |10				| トップバックレフト		|
- * |11				| トップバックライト		|
+ * |チャンネル番号	| 想定されるチャンネル				|
+ * |---				|---								|
+ * |0				| レフト							|
+ * |1				| ライト							|
+ * |2				| センター							|
+ * |3				| LFE								|
+ * |4				| サラウンドレフト					|
+ * |5				| サラウンドライト					|
+ * |6				| サラウンドバックレフト			|
+ * |7				| サラウンドバックライト			|
+ * |8				| トップフロントレフト				|
+ * |9				| トップフロントライト				|
+ * |10				| トップバックレフト				|
+ * |11				| トップバックライト				|
+ * |12				| ボトムフロントレフトスピーカー	|
+ * |13				| ボトムフロントライトスピーカー	|
+ * |14				| ボトムバックレフトスピーカー		|
+ * |15				| ボトムバックライトスピーカー		|
  * 再生する音声データの並び順が上記と異なる場合には、本関数を使用してチャンネルの読み込み順序を変更する必要があります。<br>
  * 例えば、入力音声のサラウンドバック成分がサラウンド成分より前にある7.1chの音声データ
  * （4、5チャンネル目と6、7チャンネル目とが入れ替わった音声データ）を使用する場合、

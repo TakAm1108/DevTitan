@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -11,6 +11,8 @@
  ****************************************************************************/
 
 #include "Atom/AtomMultiPositionComponent.h"
+
+#include "GameFramework/Actor.h"
 
 TSubclassOf<UAtomComponent> UAtomMultiPositionComponentExtensionSettings::GetAtomComponentClass() const
 {
@@ -76,15 +78,17 @@ void UAtomMultiPositionComponent::UpdatePositions()
 {
 	if (IsPlaying())
 	{
+		const float DensityHeadroomScale = MultiPositionSettings.bEnableDensityHeadroomScale ? MultiPositionSettings.DensityHeadroomScale : 0.0f;
+
 		if (MultiPositionSettings.SourceActors.IsEmpty() && !MultiPositionSettings.bUseComponentPositionAsSource)
 		{
-			SetMultiplePositions(MultiPositionSettings.SourcePositions, EAtomMultiPositionType::MultiSources);
+			SetMultiplePositions(MultiPositionSettings.SourcePositions, MultiPositionSettings.MultiPositionType, DensityHeadroomScale);
 		}
 		else
 		{
 			TArray<FTransform> Positions;
 			GetAllPositions(Positions);
-			SetMultiplePositions(Positions, EAtomMultiPositionType::MultiSources);
+			SetMultiplePositions(Positions, MultiPositionSettings.MultiPositionType, DensityHeadroomScale);
 		}
 	}
 }

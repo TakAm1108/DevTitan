@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -29,6 +29,9 @@ bool FAtomWaveBankResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 		OnLoadCompletedEvent.Add(OnLoadCompleted, CallbackThread);
 	}
 
+	// Lock from the status check to the task creation so the same wave bank is not loaded twice.
+	FScopeLock Lock(&LoadTaskLock);
+
 	// check resouce load status
 	if (OnLoadCompletedEvent.WasBroadcasted())
 	{
@@ -36,7 +39,7 @@ bool FAtomWaveBankResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 		return false;
 	}
 
-	if (IsAsyncLoading())
+	if (LoadTask) // a load task exists, finished or not
 	{
 		return false;
 	}
@@ -96,7 +99,6 @@ bool FAtomWaveBankResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 	}
 
 	// call to file loading  - criAtomExAcb_LoadAcbData is a synchronous function
-	FScopeLock Lock(&LoadTaskLock);
 	LoadTask = new FLoadTask([this, WaveBank, bUseInlined, bUseAutomaticFs, Offset, Size, FilePath, OnLoadCompleted, CallbackThread, Scope](bool& bShutdown)
 	{
 		if (WaveBank->Validate() && !WaveBank->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
@@ -145,7 +147,7 @@ bool FAtomWaveBankResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 						&& AwbStatus != CRIATOMAWB_STATUS_ERROR)
 					{
 						AwbStatus = FCriWareApi::criAtomAwb_GetStatus(Awb);
-						FPlatformProcess::Sleep(0.001);
+						FPlatformProcess::Sleep(0.001f);
 					}
 
 					if (AwbStatus != CRIATOMAWB_STATUS_COMPLETE)
@@ -186,14 +188,14 @@ bool FAtomWaveBankResource::AsyncLoad(TFunction<void(EAtomResourceLoadResult)> O
 
 				// note: maybe not needed for WaveBank
 				// test try to get an unique data for unique resource (atom cannot have concurency acces to same memory)
-				if (0)//if (Scope == EAtomResourceScope::Unique)
+				/*if (0)//if (Scope == EAtomResourceScope::Unique)
 				{
 					auto RawData = WaveBank->GetRawData();
 
 					check(!LocalData);
 					RawData->GetCopy((void**)&LocalData, true);
 					ResourceData = LocalData;
-				}
+				}*/
 
 				if (ResourceData)
 				{

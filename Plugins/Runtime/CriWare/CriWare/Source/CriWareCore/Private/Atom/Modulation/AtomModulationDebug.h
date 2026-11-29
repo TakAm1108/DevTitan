@@ -1,7 +1,9 @@
-﻿
+
 #pragma once
 
 #include "Misc/Build.h"
+#include "Engine/Font.h"
+#include "ViewportClient.h"
 
 #if !UE_BUILD_SHIPPING
 

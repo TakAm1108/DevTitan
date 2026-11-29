@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -120,7 +120,6 @@ UClass* GetAtomPluginCustomSettingsClass(EAtomPlugin PluginType)
 	{
 		return nullptr; // none
 	}
-	break;
 	default:
 		static_assert(static_cast<uint32>(EAtomPlugin::Count) == 3, "Possible missing Atom plugin type case coverage");
 		break;
@@ -214,6 +213,8 @@ FAtomPlaybackInstance::FAtomPlaybackInstance(const UPTRINT InPlaybackInstanceHas
 	, ActiveSound(&InActiveSound)
 	, Volume(0.0f)
 	, DistanceAttenuation(1.0f)
+	, DistanceAttenuationScale(1.0f)
+	, AtomDistanceAttenuation(1.0f)
 	, OcclusionAttenuation(1.0f)
 	, VolumeMultiplier(1.0f)
 	, EnvelopValue(0.0f)
@@ -266,6 +267,8 @@ FAtomPlaybackInstance::FAtomPlaybackInstance(const UPTRINT InPlaybackInstanceHas
 	, AttenuationHighpassFilterFrequency(ATOM_MIN_FILTER_FREQUENCY)
 	, Pitch(0.0f)
 	, Transform(FTransform::Identity)
+	, MultiPositionType(EAtomMultiPositionType::SingleSource)
+	, MultiPositionDensityHeadroomScale(0.0f)
 	, NonSpatializedRadiusStart(0.0f)
 	, NonSpatializedRadiusEnd(0.0f)
 	, NonSpatializedRadiusMode(EAtomNonSpatializedRadiusSpeakerMapMode::Direct2D)
@@ -436,9 +439,19 @@ float FAtomPlaybackInstance::GetDistanceAttenuation() const
 	return DistanceAttenuation;
 }
 
+float FAtomPlaybackInstance::GetDistanceAttenuationScale() const
+{
+	return DistanceAttenuationScale;
+}
+
 float FAtomPlaybackInstance::GetOcclusionAttenuation() const
 {
 	return OcclusionAttenuation;
+}
+
+float FAtomPlaybackInstance::GetAtomDistanceAttenuation() const
+{
+	return AtomDistanceAttenuation;
 }
 
 float FAtomPlaybackInstance::GetDynamicVolume() const
@@ -1105,7 +1118,7 @@ void FAtomSource::InitCommon()
 	bIsPausedByGame = false;
 	bIsManuallyPaused = false;
 
-#if ENABLE_AUDIO_DEBUG
+#if ENABLE_ATOM_DEBUG
 	DebugInfo = MakeShared<FDebugInfo, ESPMode::ThreadSafe>();
 #endif //ENABLE_AUDIO_DEBUG
 }

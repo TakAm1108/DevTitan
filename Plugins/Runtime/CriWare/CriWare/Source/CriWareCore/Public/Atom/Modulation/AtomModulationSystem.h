@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Containers/Queue.h"
@@ -57,7 +57,7 @@ namespace AtomModulation
 UE_TRACE_EVENT_BEGIN_EXTERN(CriWareAtom, ModulatingSourceDeactivate)
 UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
 UE_TRACE_EVENT_FIELD(uint32, SourceID)
-UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 UE_TRACE_EVENT_END()
 #endif
 

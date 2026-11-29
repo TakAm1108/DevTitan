@@ -114,7 +114,6 @@ UAtomSoundCue* UAtomCueSheet::GetSoundCueByName(const FString& CueName) const
 		if (Cue && Cue->CueInfo.Name == CueName)
 		{
 			return Cue;
-			break;
 		}
 	}
 

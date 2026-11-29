@@ -349,22 +349,22 @@ namespace AtomWidgets
 		{
 			{ LOCTEXT("MultiTapDelayTap1GroupName", "Tap 1"), "Delay Time", EEffectPresetParameterType::Linear, TEXT("ms"), {1.0f, 10000.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap1GroupName", "Tap 1"), "Level", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f },
-			{ LOCTEXT("MultiTapDelayTap1GroupName", "Tap 1"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("属"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
+			{ LOCTEXT("MultiTapDelayTap1GroupName", "Tap 1"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("°"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap1GroupName", "Tap 1"), "Feedback", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f },
 
 			{ LOCTEXT("MultiTapDelayTap2GroupName", "Tap 2"), "Delay Time", EEffectPresetParameterType::Linear, TEXT("ms"), {1.0f, 10000.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap2GroupName", "Tap 2"), "Level", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f },
-			{ LOCTEXT("MultiTapDelayTap2GroupName", "Tap 2"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("属"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
+			{ LOCTEXT("MultiTapDelayTap2GroupName", "Tap 2"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("°"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap2GroupName", "Tap 2"), "Feedback", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f },
 
 			{ LOCTEXT("MultiTapDelayTap3GroupName", "Tap 3"), "Delay Time", EEffectPresetParameterType::Linear, TEXT("ms"), {1.0f, 10000.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap3GroupName", "Tap 3"), "Level", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f },
-			{ LOCTEXT("MultiTapDelayTap3GroupName", "Tap 3"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("属"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
+			{ LOCTEXT("MultiTapDelayTap3GroupName", "Tap 3"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("°"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap3GroupName", "Tap 3"), "Feedback", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f },
 
 			{ LOCTEXT("MultiTapDelayTap4GroupName", "Tap 4"), "Delay Time", EEffectPresetParameterType::Linear, TEXT("ms"), {1.0f, 10000.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap4GroupName", "Tap 4"), "Level", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f },
-			{ LOCTEXT("MultiTapDelayTap4GroupName", "Tap 4"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("属"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
+			{ LOCTEXT("MultiTapDelayTap4GroupName", "Tap 4"), "Azimuth", EEffectPresetParameterType::Linear, TEXT("°"), {-180.0f, 180.0f}, 1.0f, true, 0.5f },
 			{ LOCTEXT("MultiTapDelayTap4GroupName", "Tap 4"), "Feedback", EEffectPresetParameterType::Linear, TEXT(""), {0.0f, 1.0f}, 1.0f, true, 0.5f }
 		});
 		return MoveTemp(PresetDesc);

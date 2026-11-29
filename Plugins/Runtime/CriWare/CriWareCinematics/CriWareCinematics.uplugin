@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "2.5.1-0+UE5_LE",
+	"VersionName": "2.6.1.1-0+UE5_LE",
 	"FriendlyName": "CriWare ADX Cinematics",
 	"Description": "Adds support for ADX sounds in sequencer",
 	"Category": "CriWare",

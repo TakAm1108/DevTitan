@@ -1,7 +1,8 @@
-﻿
+
 #pragma once
 
 #include "Containers/MpscQueue.h"
+#include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeLock.h"
 
@@ -12,18 +13,13 @@ namespace Atom::Insights
 	{
 		static constexpr double MaxHistoryLimitSec = 5.0;
 
-		explicit TAnalyzerMessageQueue(double InHistoryLimitSec = MaxHistoryLimitSec)
+		explicit TAnalyzerMessageQueue(const double InHistoryLimitSec = 5.0)
 			: HistoryLimitSec(FMath::Clamp(InHistoryLimitSec, UE_DOUBLE_KINDA_SMALL_NUMBER, MaxHistoryLimitSec))
 		{
 		}
 
-	private:
-		double HistoryLimitSec = 0.0;
-		TMpscQueue<T> Data;
+		virtual ~TAnalyzerMessageQueue() = default;
 
-		mutable FCriticalSection AccessCritSec;
-
-	public:
 		bool IsEmpty() const
 		{
 			return Data.IsEmpty();
@@ -38,20 +34,10 @@ namespace Atom::Insights
 
 				if (!Data.IsEmpty())
 				{
-					double FirstTimeStamp = Data.Peek()->Timestamp;
-
-					T Message;
-					while (Data.Dequeue(Message))
+					TimestampedMessage TimestampedMessage;
+					while (Data.Dequeue(TimestampedMessage))
 					{
-						if (HistoryLimitSec > Message.Timestamp - FirstTimeStamp)
-						{
-							Output.Add(MoveTemp(Message));
-						}
-
-						if (!Data.IsEmpty())
-						{
-							FirstTimeStamp = Data.Peek()->Timestamp;
-						}
+						Output.Add(MoveTemp(TimestampedMessage.Message));
 					}
 				}
 			}
@@ -61,6 +47,8 @@ namespace Atom::Insights
 
 		void Enqueue(T&& InMessage)
 		{
+			TimestampedMessage NewMessage(MoveTemp(InMessage));
+
 			{
 				// Clear queue if queue time limit hit.
 				// Have to lock as queues do not support
@@ -71,25 +59,39 @@ namespace Atom::Insights
 
 				if (!Data.IsEmpty())
 				{
-					double FirstTimeStamp = Data.Peek()->Timestamp;
-					while (InMessage.Timestamp - FirstTimeStamp > MaxHistoryLimitSec)
+					double FirstTimeStamp = Data.Peek()->TimestampWhenCreated;
+					while ((NewMessage.TimestampWhenCreated - FirstTimeStamp) > HistoryLimitSec)
 					{
 						if (!Data.Dequeue().IsSet() || Data.IsEmpty())
 						{
 							break;
 						}
-						FirstTimeStamp = Data.Peek()->Timestamp;
+						FirstTimeStamp = Data.Peek()->TimestampWhenCreated;
 					}
 				}
 			}
 
-			Data.Enqueue(MoveTemp(InMessage));
+			Data.Enqueue(MoveTemp(NewMessage));
 		}
 
-		void Empty()
+	protected:
+		struct TimestampedMessage
 		{
-			FScopeLock Lock(&AccessCritSec);
-			Data.Empty();
-		}
+			TimestampedMessage() = default;
+
+			TimestampedMessage(T&& InMessage)
+				: Message(MoveTemp(InMessage))
+				, TimestampWhenCreated(FPlatformTime::Seconds())
+			{
+			}
+
+			T Message;
+			double TimestampWhenCreated = 0.0;
+		};
+
+
+		double HistoryLimitSec = 0.0;
+		TMpscQueue<TimestampedMessage> Data;
+		mutable FCriticalSection AccessCritSec;
 	};
 } // namespace

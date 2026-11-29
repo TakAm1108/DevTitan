@@ -4,7 +4,7 @@
 #include "UObject/NameTypes.h"
 #include "Views/DashboardViewFactory.h"
 
-#include "CriWareDefines.h"
+#include "AtomInsightsTypes.h"
 
 namespace Atom::Insights
 {

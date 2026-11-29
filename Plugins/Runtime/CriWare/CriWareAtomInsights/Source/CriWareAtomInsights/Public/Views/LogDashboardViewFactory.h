@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Misc/OutputDevice.h"
@@ -10,18 +10,21 @@
 
 #include "Views/DashboardViewFactory.h"
 
+#define CRI_API CRIWAREATOMINSIGHTS_API
+
 namespace Atom::Insights
 {
-	class CRIWAREATOMINSIGHTS_API FLogDashboardViewFactory : public IDashboardViewFactory
+	class FLogDashboardViewFactory : public IDashboardViewFactory
 	{
 	public:
-		FLogDashboardViewFactory();
+		CRI_API FLogDashboardViewFactory();
+		CRI_API ~FLogDashboardViewFactory();
 
-		virtual FName GetName() const override;
-		virtual FText GetDisplayName() const override;
-		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
-		virtual FSlateIcon GetIcon() const override;
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		CRI_API virtual FName GetName() const override;
+		CRI_API virtual FText GetDisplayName() const override;
+		CRI_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
+		CRI_API virtual FSlateIcon GetIcon() const override;
+		CRI_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
 		struct FLogCategoryCollector : public FOutputDevice
@@ -30,7 +33,6 @@ namespace Atom::Insights
 			~FLogCategoryCollector();
 
 			FDefaultCategorySelectionMap GetCollectedCategories() const;
-			void RunAsync();
 
 			virtual bool IsMemoryOnly() const override;
 			virtual void Serialize(const TCHAR* InMsg, ELogVerbosity::Type Verbosity, const FName& InCategory) override;
@@ -43,3 +45,5 @@ namespace Atom::Insights
 		FLogCategoryCollector CategoryCollector;
 	};
 } // namespace
+
+#undef CRI_API

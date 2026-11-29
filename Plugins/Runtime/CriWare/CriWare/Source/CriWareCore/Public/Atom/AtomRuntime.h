@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -36,6 +36,7 @@
 #include "Extensions/IAtomExtensionPlugin.h"
 #include "Extensions/IAtomRuntimePlugin.h"
 #include "Extensions/IAtomEndpoint.h"
+#include "Extensions/IAtomSoundfieldFormat.h"
 #include "Extensions/IManaRuntime.h"
 #include "AtomVirtualLoop.h"
 #include "Mixer/AtomMixer.h"
@@ -222,6 +223,9 @@ public:
 	FAtomRuntime(ICriWarePlatformAtom* InPlatformAtom);
 	virtual ~FAtomRuntime();
 
+	/** Returns an array of available audio devices names for the platform */
+	virtual void GetAudioDeviceList(TArray<FString>& OutAudioDeviceNames) const {}
+
 	/** Intialize this runtime and active it. */
 	bool Init(FAtomRuntimeId InRuntimeID);
 
@@ -350,6 +354,7 @@ protected: // Atom library platform API
 		EAtomSoundfieldRendererType SoundfieldRendererType = EAtomSoundfieldRendererType::Default;
 		CriAtomSoundRendererType RendererType = CRIATOM_SOUND_RENDERER_ASR;
 		CriAtomSpeakerMapping SpeakerMapping = CRIATOM_SPEAKER_MAPPING_AUTO;
+		const IAtomSoundfieldEncodingSettingsProxy* EncodingSettings = nullptr;
 		const IAtomEndpointSettingsProxy* EndpointSettings = nullptr;
 	};
 
@@ -358,6 +363,7 @@ protected: // Atom library platform API
 		CriAtomExAcfDspBusOutputType BusOutputType = CRIATOMEXACF_DSP_BUS_OUTPUT_TYPE_NONE;
 		CriAtomSpeakerMapping SpeakerMapping = CRIATOM_SPEAKER_MAPPING_AUTO;
 		const IAtomEndpointSettingsProxy* EndpointSettings = nullptr;
+		const IAtomSoundfieldEncodingSettingsProxy* EncodingSettings = nullptr;
 	};
 
 	/** */
@@ -379,7 +385,7 @@ protected: // Atom library platform API
 
 	FORCEINLINE virtual bool SetPlatformAtomDSPBusOutput(CriAtomExAsrRackId RackID, const FString& DspBusName, const FAtomBusOutputParams& OutputParams)
 	{
-		return false; // not yet supported
+		return false;
 	}
 
 	FORCEINLINE virtual TSubclassOf<UAtomEndpointSettingsBase> GetPlatformEndpointSettingsClass() const
@@ -407,19 +413,29 @@ protected: // Atom library platform API
 		return GetAtomExSoundRendererSpeakerMapping(SpeakerChannelMap);
 	}
 
-	FORCEINLINE virtual CriAtomSoundRendererType GetPlatformSoundfieldAtomExSoundRendererType(EAtomSoundfieldRendererType SoundfieldRendererType)
+	FORCEINLINE virtual CriAtomExAcfDspBusOutputType GetPlatformAtomExDspBusOutputType(EAtomSoundRendererType RendererType)
 	{
-		return GetSoundfieldAtomExSoundRendererType(SoundfieldRendererType);
+		return GetAtomExDspBusOutputType(RendererType);
 	}
 
-	FORCEINLINE virtual int32 GetPlatformSoundfieldRendererNumChannels(EAtomSoundfieldRendererType SoundfieldRendererType)
+	FORCEINLINE virtual CriAtomSoundRendererType GetPlatformSoundfieldAtomExSoundRendererType(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
 	{
-		return GetSoundfieldAtomExSoundRendererNumChannels(SoundfieldRendererType);
+		return GetSoundfieldAtomExSoundRendererType(SoundfieldRendererType, EncodingSettings);
 	}
 
-	FORCEINLINE virtual CriAtomSpeakerMapping GetPlatformSoundfieldRendererSpeakerMapping(EAtomSoundfieldRendererType SoundfieldRendererType)
+	FORCEINLINE virtual int32 GetPlatformSoundfieldRendererNumChannels(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
 	{
-		return GetSoundfieldAtomExSoundRendererSpeakerMapping(SoundfieldRendererType);
+		return GetSoundfieldAtomExSoundRendererNumChannels(SoundfieldRendererType, EncodingSettings);
+	}
+
+	FORCEINLINE virtual CriAtomSpeakerMapping GetPlatformSoundfieldRendererSpeakerMapping(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
+	{
+		return GetSoundfieldAtomExSoundRendererSpeakerMapping(SoundfieldRendererType, EncodingSettings);
+	}
+
+	FORCEINLINE virtual CriAtomExAcfDspBusOutputType GetPlatformSoundfieldAtomExDspBusOutputType(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings)
+	{
+		return GetSoundfieldAtomExDspBusOutputType(SoundfieldRendererType, EncodingSettings);
 	}
 
 	/** Add a fully created voice pool. */
@@ -554,6 +570,12 @@ public: // user API
 	/** Get snapshot name from Atom runtime rack. */
 	FString GetRackSnapshotName(const UAtomRack* InRack) const;
 
+	/** Apply AisacControl from AtomRack to Atom runtime rack. */
+	bool SetRackAisacControlValue(const UAtomRack* InRack, const FAtomAisacControl& AisacControl, float Value);
+
+	/** Get AisacControl value from Atom runtime rack. */
+	float GetRackAisacControlValue(const UAtomRack* InRack, const FAtomAisacControl& AisacControl) const;
+
 	/** Apply bus volume setting from AtomBus to Atom runtime bus. */
 	bool SetBusVolume(const UAtomBus* InBus, float InBusVolume);
 
@@ -609,6 +631,8 @@ public: // user API
 	
 	/** Set the wet-dry level of the given bus */
 	void SetSubmixDryLevel(UAtomBus* InAtomBus, float InDryLevel);
+
+	UAtomBus& GetMainSubmixObject() const;
 
 	// Bus to mixer submix managemnt
 	Atom::FMixerSubmixWeakPtr GetMainSubmix() const;
@@ -1116,15 +1140,23 @@ public: // UE4 object API
 	 * @param	Params				An optional list of Atom component params to immediately apply to a sound.
 	 */
 	void PlaySoundAtLocation(UAtomSoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, UAtomAttenuation* AttenuationSettings = nullptr, UAtomConcurrency* ConcurrencySettings = nullptr, const TArray<FAtomAisacParameter>* Params = nullptr, const AActor* OwningActor = nullptr);
+	/** As above, but supporting move semantics to reduce copying of Params */
+	void PlaySoundAtLocation(UAtomSoundBase* Sound, UWorld* World, float VolumeMultiplier, float PitchMultiplier, float StartTime, const FVector& Location, const FRotator& Rotation, UAtomAttenuation* AttenuationSettings, UAtomConcurrency* Concurrency, TArray<FAtomAisacParameter>&& Params, const AActor* OwningActor = nullptr);
 
 	/**
 	 * Adds an active sound to the Atom runtime
 	 */
-	void AddNewActiveSound(const FAtomActiveSound& ActiveSound, const TArray<FAtomAisacParameter>* InDefaultParams = nullptr);
+	void AddNewActiveSound(const FAtomActiveSound& ActiveSound, const TArray<FAtomAisacParameter>* InDefaultParams = nullptr, const FString* EventLogID = nullptr);
 
 	/**
 	 * Adds an active sound to the Atom runtime
 	 */
+	void AddNewActiveSound(TSharedRef<FAtomActiveSound> ActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams, const FString* EventLogID = nullptr);
+
+	/**
+	 * Adds an active sound to the Atom runtime
+	 */
+	UE_DEPRECATED(5.0, "Use AddNewActiveSound which accepts a TSharedRef<>")
 	void AddNewActiveSound(const FAtomActiveSound& ActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams);
 
 	/** Returns the audio clock of the Atom runtime. */
@@ -1148,7 +1180,7 @@ public: // UE4 object API
 	/**
 	 * Removes the active sound for the specified Atom component
 	 */
-	void StopActiveSound(uint64 AtomComponentID);
+	void StopActiveSound(uint64 AtomComponentID, const FString* EventLogID = nullptr);
 
 	/**
 	 * Pauses the active sound for the specified Atom component
@@ -1505,6 +1537,11 @@ protected:
 	/**
 	 * Adds an active sound to the Atom runtime.
 	 */
+	void AddNewActiveSoundInternal(TSharedRef<FAtomActiveSound> InActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams, FAtomVirtualLoop* InVirtualLoopToRetrigger = nullptr);
+
+	/**
+	 * Adds an active sound to the Atom runtime.
+	 */
 	void AddNewActiveSoundInternal(const FAtomActiveSound& InActiveSound, TArray<FAtomAisacParameter>&& InDefaultParams, FAtomVirtualLoop* InVirtualLoopToRetrigger = nullptr);
 
 	/**
@@ -1546,10 +1583,45 @@ private:
 #if ATOM_PROFILERTRACE_ENABLED
 	/** Notify Audio Insights that an active sound has started playing. */
 	void SendSoundStartedTraceMessage(const FAtomActiveSound& InActiveSound) const;
+
+	/** Notify Audio Insights that an active sound is still alive and playing. */
+	void SendSoundIsAlivePingTraceMessage(const FAtomActiveSound& InActiveSound) const;
+
+	void SendSubmixesAlivePing();
+	void UpdateSubmixesAlivePingTime();
+
+	void RegisterSubmixEnvelopeFollowerCVars();
+	void UnregisterSubmixEnvelopeFollowerCVars();
+
+	void OnStartSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStartSubmixEnvelopeFollowerCVar);
+	void OnStopSubmixEnvelopeFollowerCVarChanged(IConsoleVariable* InStopSubmixEnvelopeFollowerCVar);
+
+	void StartSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
+	void StopSubmixEnvelopeFollowerFromCVar(const FString& InSubmixName);
+
+	void RegisterSubmixLevelMeterCVars();
+	void UnregisterSubmixLevelMeterCVars();
+
+	void OnStartSubmixLevelMeterCVarChanged(IConsoleVariable* InStartSubmixLevelMeterCVar);
+	void OnStopSubmixLevelMeterCVarChanged(IConsoleVariable* InStopSubmixLevelMeterCVar);
+
+	void StartSubmixLevelMeterFromCVar(const FString& InSubmixName);
+	void StopSubmixLevelMeterFromCVar(const FString& InSubmixName);
+
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 5
 	void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+	void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 #endif
-#endif
+
+	IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
+	IConsoleVariable* StopSubmixEnvelopeFollowerCVar = nullptr;
+
+	IConsoleVariable* StartSubmixLevelMeterCVar = nullptr;
+	IConsoleVariable* StopSubmixLevelMeterCVar = nullptr;
+
+	double SubmixesAlivePingTimeSec = 0.0;
+	static constexpr double SubmixesAlivePingWaitTimeSec = 1.0;
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 private:
 
@@ -1605,25 +1677,25 @@ public: // static tools
 		return bManaRuntimeInterfaceEnabled;
 	}
 
-	/** Whether or not Atom mixer plugin is present. */
-	bool IsAtomMixerPluginEnabled() const
-	{
-		return bAtomMixerInterfaceEnabled;
-	}
+	/** Whether buses can be routed to a mixer endpoint (Atom Craft Mixer2). Reads UCriWareCoreSettings::bUseLegacyAtomRackMixer (inverted). */
+	static bool AreAtomBusEndpointsEnabled();
 
 	/** Generic platforms ASR settings */
 	static CriAtomSoundRendererType GetAtomExSoundRendererType(EAtomSoundRendererType RendererType);
 	static int32 GetAtomExSoundRendererNumChannels(EAtomSoundRendererType RendererType);
 	static int32 GetAtomExSoundRendererNumPorts(EAtomSoundRendererType RendererType);
 	static CriAtomSpeakerMapping GetAtomExSoundRendererSpeakerMapping(EAtomSpeakerChannelMap ChannelMap);
-	static CriAtomSoundRendererType GetSoundfieldAtomExSoundRendererType(EAtomSoundfieldRendererType SoundfieldRendererType);
-	static int32 GetSoundfieldAtomExSoundRendererNumChannels(EAtomSoundfieldRendererType SoundfieldRendererType);
-	static CriAtomSpeakerMapping GetSoundfieldAtomExSoundRendererSpeakerMapping(EAtomSoundfieldRendererType SoundfieldRendererType);
+	static CriAtomExAcfDspBusOutputType GetAtomExDspBusOutputType(EAtomSoundRendererType RendererType);
+	static CriAtomSoundRendererType GetSoundfieldAtomExSoundRendererType(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings = nullptr);
+	static int32 GetSoundfieldAtomExSoundRendererNumChannels(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings = nullptr);
+	static CriAtomSpeakerMapping GetSoundfieldAtomExSoundRendererSpeakerMapping(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings = nullptr);
+	static CriAtomExAcfDspBusOutputType GetSoundfieldAtomExDspBusOutputType(EAtomSoundfieldRendererType SoundfieldRendererType, IAtomSoundfieldEncodingSettingsProxy* EncodingSettings = nullptr);
 
 	static EAtomFormat GetFormatFromAtomExFormat(CriAtomExFormat AtomExFormat);
 	static EAtomPcmBitDepth GetPcmBitDepthFromAtomPcmFormat(CriAtomPcmFormat AtomPcmFormat);
 	static EAtomSpeakerChannelMap GetSpeakerChannelMapFromAtomSpeakerMapping(CriAtomSpeakerMapping AtomSpeakerMapping);
-	
+	static EAtomSoundRendererType GetSoundRendererFromAtomExDspBusOuputType(CriAtomExAcfDspBusOutputType AtomDspBusOutputType);
+
 	static int32 GetAtomDefaultVoicePoolIdentifier();
 	static FString GetAtomLibraryVersionString();
 #if WITH_EDITORONLY_DATA
@@ -1689,8 +1761,6 @@ private:
 
 	/** Whether or not there's a Mana Runtime plugin enabled. */
 	uint8 bManaRuntimeInterfaceEnabled : 1;
-
-	uint8 bAtomMixerInterfaceEnabled : 1;
 
 	/** Set of currently used sounds. */
 	TArray<FAtomActiveSound*> ActiveSounds;
@@ -1888,7 +1958,7 @@ struct FCriWarePlatformAtomConfig
 		{
 			int MaxSources = Settings->MaxSoundSources + Settings->NumReservedSoundSources;
 
-			atom_config.atom_ex.max_virtual_voices = Settings->MaxSoundSources;
+			atom_config.atom_ex.max_virtual_voices = Settings->MaxSoundSources * 2;
 			atom_config.atom_ex.max_pitch = Settings->MaxPitch;
 			atom_config.atom_ex.max_parameter_blocks = MaxSources * 16;
 			atom_config.atom_ex.max_categories = FMath::Min(MaxSources, 128);
@@ -1934,15 +2004,15 @@ struct FCriWarePlatformAtomConfig
 				fs_config.num_binders = Settings->NumBinders;
 				fs_config.max_binds = Settings->MaxBindings;
 				fs_config.num_loaders = Settings->NumLoaders;
-			}
 
-			if (ManaRuntimeInterface.IsValid())
-			{
-				int NumBinders = fs_config.num_binders, MaxBindings = fs_config.max_binds, NumLoaders = fs_config.num_loaders;
-				ManaRuntimeInterface->GetFileSystemSettings(NumBinders, MaxBindings, NumLoaders);
-				fs_config.num_binders = NumBinders;
-				fs_config.max_binds = MaxBindings;
-				fs_config.num_loaders = NumLoaders;
+				if (ManaRuntimeInterface.IsValid())
+				{
+					int NumBinders = fs_config.num_binders, MaxBindings = fs_config.max_binds, NumLoaders = fs_config.num_loaders;
+					ManaRuntimeInterface->GetFileSystemSettings(NumBinders, MaxBindings, NumLoaders);
+					fs_config.num_binders = NumBinders;
+					fs_config.max_binds = MaxBindings;
+					fs_config.num_loaders = NumLoaders;
+				}
 			}
 
 			fs_config.max_files = 0;

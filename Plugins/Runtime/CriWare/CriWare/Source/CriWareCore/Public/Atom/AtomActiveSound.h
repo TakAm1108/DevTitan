@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -98,6 +98,9 @@ struct FAtomSoundParseParameters
 	/** Multi-Position locations and directions. */
 	TArray<FTransform> MultiPositions;
 
+	/** Multi-Position density scaling. */
+	float MultiPositionDensityHeadroomScale;
+
 	// The speed that the sound is moving relative to the listener
 	FVector Velocity;
 
@@ -106,6 +109,9 @@ struct FAtomSoundParseParameters
 
 	// The attenuation of the sound due to distance attenuation
 	float DistanceAttenuation;
+
+	// The scale to apply to distance attenuation (for Atom)
+	float DistanceAttenuationScale;
 
 	// The attenuation of the sound due to occlusion attenuation
 	float OcclusionAttenuation;
@@ -279,6 +285,7 @@ struct FAtomSoundParseParameters
 		, Velocity(ForceInit)
 		, Volume(1.0f)
 		, DistanceAttenuation(1.0f)
+		, DistanceAttenuationScale(1.0f)
 		, OcclusionAttenuation(1.0f)
 		, VolumeMultiplier(1.f)
 		, EnvelopeFollowerAttackTime(10)
@@ -620,6 +627,9 @@ public:
 	/** Duration between now and when the sound has been started. */
 	float PlaybackTime;
 
+	/** Unscaled duration between now and when the sound has been started. This value is not scaled by the playback rate of the sound */
+	float PlaybackTimeUnscaled;
+
 	/** If virtualized, duration between last time virtualized and now. */
 	float PlaybackTimeNonVirtualized;
 
@@ -682,6 +692,9 @@ public:
 
 	/** Multi-Position locations and directions. */
 	TArray<FTransform> MultiPositions;
+
+	/** Multi-Position density scaling. */
+	float MultiPositionDensityHeadroomScale;
 
 	/** The Attenuation setting to apply. (only works for ExPlayer) */
 	FAtomAttenuationSettings AttenuationSettings;
@@ -824,7 +837,7 @@ public:
 	 * Sets multiple source postions.
 	 * When MultiPositionType is set to SingleSource, sound transform is user or first position if passed list is not empty.
 	 */
-	void SetMultiplePositions(const TArray<FTransform>& InPositions, EAtomMultiPositionType InMultiPositionType);
+	void SetMultiplePositions(const TArray<FTransform>& InPositions, EAtomMultiPositionType InMultiPositionType, float DensityHeadroomScale);
 
 	/**
 	 * Gets the multiple source positions in use.

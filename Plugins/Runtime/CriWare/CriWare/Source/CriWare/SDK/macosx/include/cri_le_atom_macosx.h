@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI Atom
  * Module   : Library User's Header for Mac OS X
- * File     : cri_atom_macosx.h
+ * File     : cri_le_atom_macosx.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_atom_macosx.h
+ *	\file		cri_le_atom_macosx.h
  */
 
 /* 多重定義防止					*/

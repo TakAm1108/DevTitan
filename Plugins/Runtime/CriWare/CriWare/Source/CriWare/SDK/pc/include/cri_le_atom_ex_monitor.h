@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -32,10 +32,10 @@
 /* バージョン情報 */
 /* Version Number */
 #define CRIATOMEX_MONITOR_VER_NAME				"CRI AtomEx Monitor"
-#define CRIATOMEX_MONITOR_VER_NUM				"1.24.27"
+#define CRIATOMEX_MONITOR_VER_NUM				"1.25.21"
 #define CRIATOMEX_MONITOR_VER_MAJOR				(1)
-#define CRIATOMEX_MONITOR_VER_MINOR				(24)
-#define CRIATOMEX_MONITOR_VER_PATCH				(27)
+#define CRIATOMEX_MONITOR_VER_MINOR				(25)
+#define CRIATOMEX_MONITOR_VER_PATCH				(21)
 #define CRIATOMEX_MONITOR_VER_RELEASE			(0)
 #define CRIATOMEX_MONITOR_VER_REVISION			(0)
 #define CRIATOMEX_MONITOR_VER_OPTION
@@ -209,6 +209,21 @@ typedef enum CriAtomExMonitorDataUpdateEventTag {
 } CriAtomExMonitorDataUpdateEvent;
 
 /*JP
+ * \brief ACB・ACFファイル読み込み時の追加ワーク領域確保モード
+ * \ingroup ATOMEXMONITORLIB_GLOBAL
+ * \par 説明:
+ * ACBファイル、ACFファイルの読み込み時に、インゲームプレビュー用の追加のワーク領域を確保するかどうかを表す列挙体です。<br>
+ * \sa criAtomExMonitor_SetExtraWorkAllocationMode, criAtomExMonitor_GetExtraWorkAllocationMode
+ */
+typedef enum CriAtomExMonitorExtraWorkAllocationModeTag {
+	CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_DEFAULT = 0,	/*JP< モニター機能の有効化状態に従う（既定） */
+	CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_ENABLE = 1,	/*JP< モニター機能の有効化状態にかかわらず確保する */
+	CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_DISABLE = 2,	/*JP< モニター機能の有効化中であっても確保しない */
+	/* enum size is 4bytes */
+	CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_ENUM_SIZE_IS_4BYTES = 0x7FFFFFFF
+} CriAtomExMonitorExtraWorkAllocationMode;
+
+/*JP
  * \brief データ更新情報
  * \ingroup ATOMEXMONITORLIB_GLOBAL
  * \par 説明:
@@ -298,9 +313,17 @@ CriSint32 CRIAPI criAtomExMonitor_CalculateWorkSize(const CriAtomExMonitorConfig
  * モニター機能を利用するには、必ずこの関数を実行する必要があります。<br>
  * （モニター機能は、本関数を実行後、 ::criAtomExMonitor_Finalize 関数を実行するまでの間、
  * 利用可能です。）<br>
+ * \attention
+ * モニター機能の有効化中に読み込んだACFファイル、ACBファイルは、インゲームプレビューに用いることが可能となります。
+ * インゲームプレビューを行う場合、本関数の実行後にACFファイルを登録してください。<br>
  * 本関数の呼び出しは、criAtomEx_Initialize 関数実行後 ::criAtomEx_Finalize 関数を実行するまでの間に
  * 行うようにしてください。<br>
- * \sa criAtomExMonitor_Finalize, CriAtomExMonitorConfig
+ * \par 備考:
+ * 本関数の実行前に読み込んだACBファイルには、インゲームプレビューに必要な追加のワーク領域が確保されないため、
+ * インゲームプレビュー時に転送領域が不足することがあります。<br>
+ * 本関数の実行前にACBファイルを読み込む場合は、 ::criAtomExMonitor_SetExtraWorkAllocationMode 関数で
+ * ::CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_ENABLE を設定してください。<br>
+ * \sa criAtomExMonitor_Finalize, CriAtomExMonitorConfig, criAtomExMonitor_SetExtraWorkAllocationMode
  */
 void CRIAPI criAtomExMonitor_Initialize(
 	const CriAtomExMonitorConfig *config, void *work, CriSint32 work_size);
@@ -427,6 +450,94 @@ void CRIAPI criAtomExMonitor_OutputUserLog(const CriChar8* message);
  */
 void CRIAPI criAtomExMonitor_SetDataUpdateNotificationCallback(
 	CriAtomExMonitorDataUpdateNotificationCbFunc func, void *obj);
+
+/*JP
+ * \brief インゲームプレビューに用いるACFの追加ワーク領域サイズの設定
+ * \ingroup ATOMEXLIB_GLOBAL
+ * \param[in]	extra_work_size		追加のワーク領域サイズ
+ * \par 説明:
+ * インゲームプレビューに用いるACFの追加ワーク領域サイズを設定します。<br>
+ * モニター機能が有効である間、 ::criAtomEx_RegisterAcfFile 等の関数呼び出しによるACFファイル読み込み時に使用されます。<br>
+ * ::criAtomExMonitor_SetExtraWorkAllocationMode 関数で確保モードを設定した場合は、モニター機能の有効化状態ではなくそのモードに従います。<br>
+ * また、モニター機能の有効化状態にかかわらず、 ::criAtomEx_GetExtraWorkSizeForRegisterAcfData で取得出来る値は本関数で指定した値に更新されます。 <br>
+ * \attention
+ * モニター機能の有効化状態および本関数の呼び出しにより、 ::criAtomEx_CalculateWorkSizeForRegisterAcfFile 等により取得出来るACFファイルの登録に必要なワーク領域サイズが変化することがあります。 <br>
+ * \par 備考:
+ * 設定可能なACFの追加ワーク領域サイズの上限値は 4096 byte です。
+ * \sa criAtomEx_RegisterAcfFile, criAtomEx_GetExtraWorkSizeForRegisterAcfData, criAtomEx_CalculateWorkSizeForRegisterAcfFile, criAtomExMonitor_SetExtraWorkAllocationMode
+ */
+void CRIAPI criAtomEx_SetExtraWorkSizeForRegisterAcf(CriSint32 extra_work_size);
+
+/*JP
+ * \brief オンメモリACFデータを用いたインゲームプレビューに必要な追加のワーク領域サイズの取得
+ * \ingroup ATOMEXLIB_GLOBAL
+ * \return		CriSint32		追加のワーク領域サイズ
+ * \par 説明:
+ * オンメモリACFデータを用いたインゲームプレビューに必要な追加のワーク領域サイズを取得します。<br>
+ * オンメモリACFデータを用いてインゲームプレビューを開始するためには、
+ * ::criAtomEx_RegisterAcfData 関数に渡す ACF データの末尾に、本関数で取得したサイズの空きワーク領域を追加しておく必要があります。<br>
+ * \attention
+ * ACFデータを読み込むメモリ領域を確保する前に本関数を呼び出し、必要な追加のワーク領域を確保してください。<br>
+ * ::criAtomEx_RegisterAcfData の work_size 引数には ACF データサイズと空きワーク領域サイズの合計値を指定してください。<br>
+ * \sa criAtomEx_RegisterAcfData
+ */
+CriSint32 CRIAPI criAtomEx_GetExtraWorkSizeForRegisterAcfData();
+
+/*JP
+ * \brief オンメモリACBデータを用いたインゲームプレビューに必要な追加のワーク領域サイズの取得
+ * \ingroup ATOMEXLIB_ACF
+ * \return		CriSint32		追加のワーク領域サイズ
+ * \par 説明:
+ * オンメモリACBデータを用いたインゲームプレビューに必要な追加のワーク領域サイズを取得します。<br>
+ * オンメモリACBデータを用いてインゲームプレビューを開始するためには、
+ * ::criAtomExAcb_LoadAcbData 関数に渡す ACB データの末尾に、本関数で取得したサイズの空きワーク領域を追加しておく必要があります。<br>
+ * \attention
+ * ACBデータを読み込むメモリ領域を確保する前に本関数を呼び出し、必要な追加のワーク領域を確保してください。<br>
+ * ::criAtomExAcb_LoadAcbData の work_size 引数には ACB データサイズと空きワーク領域サイズの合計値を指定してください。<br>
+ * \par 備考:
+ * 追加のワーク領域のサイズはライブラリに登録されたACFデータから取得します。<br>
+ * ACFデータが登録されていない場合、固定値を返します。<br>
+ * \sa criAtomExAcb_LoadAcbData
+ */
+CriSint32 CRIAPI criAtomExAcf_GetExtraWorkSizeForLoadAcbData();
+
+/*JP
+ * \brief ACB・ACFファイル読み込み時の追加ワーク領域確保モードの設定
+ * \ingroup ATOMEXMONITORLIB_GLOBAL
+ * \param[in]	mode		追加ワーク領域確保モード
+ * \par 説明:
+ * ACBファイル、ACFファイルの読み込み時に、インゲームプレビュー用の追加のワーク領域を確保するかどうかを設定します。<br>
+ * 	- ::CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_DEFAULT （既定）：モニター機能の有効化中に読み込んだファイルにのみ、追加のワーク領域を確保します。<br>
+ * 	- ::CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_ENABLE ：モニター機能の有効化状態にかかわらず、追加のワーク領域を確保します。<br>
+ * 	- ::CRIATOMEXMONITOR_EXTRA_WORK_ALLOCATION_MODE_DISABLE ：モニター機能の有効化中であっても、追加のワーク領域を確保しません。<br>
+ * 	.
+ * 本関数の設定は以下の関数に適用されます。<br>
+ * 	- ::criAtomExAcb_LoadAcbFile
+ * 	- ::criAtomExAcb_LoadAcbFileById
+ * 	- ::criAtomExAcbLoader_LoadAcbFileAsync
+ * 	- ::criAtomExAcb_CalculateWorkSizeForLoadAcbFile
+ * 	- ::criAtomEx_RegisterAcfFile
+ * 	- ::criAtomEx_RegisterAcfFileById
+ * 	- ::criAtomEx_CalculateWorkSizeForRegisterAcfFile
+ * 	.
+ * \attention
+ * ワーク領域サイズの計算後、ファイルを読み込むまでの間に本関数を呼び出さないでください。
+ * 計算したサイズと読み込み時に必要なサイズが一致しなくなる場合があります。<br>
+ * \par 備考:
+ * 本関数の設定は、呼び出し以降に読み込むACBファイル、ACFファイルに適用されます。
+ * \sa CriAtomExMonitorExtraWorkAllocationMode, criAtomExMonitor_GetExtraWorkAllocationMode, criAtomExMonitor_Initialize
+ */
+void CRIAPI criAtomExMonitor_SetExtraWorkAllocationMode(CriAtomExMonitorExtraWorkAllocationMode mode);
+
+/*JP
+ * \brief ACB・ACFファイル読み込み時の追加ワーク領域確保モードの取得
+ * \ingroup ATOMEXMONITORLIB_GLOBAL
+ * \return		CriAtomExMonitorExtraWorkAllocationMode		追加ワーク領域確保モード
+ * \par 説明:
+ * ::criAtomExMonitor_SetExtraWorkAllocationMode 関数で設定した追加ワーク領域確保モードを取得します。<br>
+ * \sa CriAtomExMonitorExtraWorkAllocationMode, criAtomExMonitor_SetExtraWorkAllocationMode
+ */
+CriAtomExMonitorExtraWorkAllocationMode CRIAPI criAtomExMonitor_GetExtraWorkAllocationMode(void);
 
 /***************************************************************************
  *      暫定API（使用はお控え下さい）

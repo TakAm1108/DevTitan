@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Components/AtomExternalComponent.h"
 
 #include "CriWareCoreSettings.h"
@@ -22,7 +22,7 @@ void UAtomExternalSound::Init(UAtomExternalComponent* InExternalComponent, FAtom
 	VirtualizationMode = EAtomVirtualizationMode::Normal;
 	//VirtualizationMode = EAtomVirtualizationMode::PlayWhenSilent;
 
-	Duration = INDEFINITELY_LOOPING_DURATION;
+	Duration = ATOM_INDEFINITELY_LOOPING_DURATION;
 
 	WaveInfo.NumChannels = InParameters.NumChannels;
 	WaveInfo.SampleRate = InParameters.SampleRate;
@@ -148,7 +148,7 @@ void UAtomExternalComponent::Initialize()
 	bIsInitialized = bObtainedParams;
 }
 
-UAtomComponent* UAtomExternalComponent::GetAtomComponent()
+UAtomComponent* UAtomExternalComponent::GetAtomComponent() const
 {
 	return AtomComponent;
 }

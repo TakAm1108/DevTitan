@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Framework/Commands/Commands.h"
@@ -19,15 +19,23 @@ namespace Atom::Insights
 		TSharedPtr<const FUICommandInfo> GetUnpinCommand() const  { return Unpin; }
 		TSharedPtr<const FUICommandInfo> GetBrowseCommand() const { return Browse; }
 		TSharedPtr<const FUICommandInfo> GetEditCommand() const   { return Edit; }
-		// @TODO UE-250399: Hide category pending to implement
-		//TSharedPtr<const FUICommandInfo> GetHideCommand() const   { return Hide; }
+		TSharedPtr<const FUICommandInfo> GetViewFullTreeCommand() const { return ViewFullTree; }
+		TSharedPtr<const FUICommandInfo> GetViewActiveSoundsCommand() const { return ViewActiveSounds; }
+		TSharedPtr<const FUICommandInfo> GetViewFlatList() const { return ViewFlatList; }
+		TSharedPtr<const FUICommandInfo> GetAutoExpandCategoriesCommand() const { return AutoExpandCategories; }
+		TSharedPtr<const FUICommandInfo> GetAutoExpandEverythingCommand() const { return AutoExpandEverything; }
+		TSharedPtr<const FUICommandInfo> GetAutoExpandNothingCommand() const { return AutoExpandNothing; }
 		
 	private:
 		TSharedPtr<FUICommandInfo> Pin;
 		TSharedPtr<FUICommandInfo> Unpin;
 		TSharedPtr<FUICommandInfo> Browse;
 		TSharedPtr<FUICommandInfo> Edit;
-		// @TODO UE-250399: Hide category pending to implement
-		//TSharedPtr<FUICommandInfo> Hide;
+		TSharedPtr<FUICommandInfo> ViewFullTree;
+		TSharedPtr<FUICommandInfo> ViewActiveSounds;
+		TSharedPtr<FUICommandInfo> ViewFlatList;
+		TSharedPtr<FUICommandInfo> AutoExpandCategories;
+		TSharedPtr<FUICommandInfo> AutoExpandEverything;
+		TSharedPtr<FUICommandInfo> AutoExpandNothing;
 	};
-} // namespace UE::Audio::Insights
+} // namespace

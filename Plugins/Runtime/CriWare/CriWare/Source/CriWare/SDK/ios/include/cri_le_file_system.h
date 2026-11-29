@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI File System
  * Module   : Library User's Header
- * File     : cri_file_system.h
+ * File     : cri_le_file_system.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_file_system.h
+ *	\file		cri_le_file_system.h
  */
 
 /* 多重定義防止					*/
@@ -42,10 +42,10 @@
 /* バージョン情報 */
 /* Version Number */
 #define CRI_FS_VER_NAME		"CRI File System"
-#define CRI_FS_VER_NUM		"2.89.10"
+#define CRI_FS_VER_NUM		"2.90.12"
 #define CRI_FS_VER_MAJOR	(2)
-#define CRI_FS_VER_MINOR	(89)
-#define CRI_FS_VER_PATCH	(10)
+#define CRI_FS_VER_MINOR	(90)
+#define CRI_FS_VER_PATCH	(12)
 #define CRI_FS_VER_RELEASE	(0)
 #define CRI_FS_VER_REVISION	(0)
 
@@ -66,9 +66,6 @@
  * \brief デフォルトデバイスID
  */
 #define CRIFS_DEVICE_DEFAULT	(CRIFS_DEVICE_00)
-/*JP
- * \brief メモリファイルシステムデバイスID
- */
 
 /*JP
  * \brief デフォルトデバイスID旧定義
@@ -77,34 +74,6 @@
  * \sa CRIFS_DEVICE_DEFAULT
  */
 #define CRIFS_DEFAULT_DEVICE	(CRIFS_DEVICE_DEFAULT)
-
-/*JP
- * \brief メモリファイルパスの最大長
- * \ingroup FSLIB_CRIFS
- * \par 説明:
- * メモリファイルパスの最大長です。NULL文字分を含みます。<br>
- * メモリファイルパス長がこの数値を超過することはありません。<br>
- * \attention
- * この値は、将来大きくなる可能性があります。<br>
- * \sa criFs_AddressToPath
- */
-
-/*JP
- * \brief 無効なバインドID
- * \ingroup FSLIB_BINDER
- * \par 説明:
- * 未使用バインダーに与えられるIDです。バインドに失敗した時にも返ってくることがあります。<br>
- * \sa CriFsBindId, criFsBinder_BindCpk, criFsBinder_BindFile, criFsBinder_BindFiles, criFsBinder_BindDirectory
- */
-
-/*JP
- * \brief 有効バインドIDの開始番号
- * \ingroup FSLIB_BINDER
- * \par 説明:
- * 有効なバインドIDの開始番号です。<br>
- * 各種バインド関数で返すIDがこのIDよりも大きければ有効です。<br>
- * \sa CriFsBindId, criFsBinder_BindCpk, criFsBinder_BindFile, criFsBinder_BindFiles, criFsBinder_BindDirectory
- */
 
 /***************************************************************************
  *      処理マクロ
@@ -138,22 +107,16 @@
  * \brief スレッドモデル
  * \par 説明:
  * CRI File Systemライブラリがどのようなスレッドモデルで動作するかを表します。<br>
- * ライブラリ初期化時（::criFs_InitializeLibrary 関数）に、::CriFsConfig 構造体にて指定します。
+ * ::CriAtomExConfig::fs_config に、::CriFsConfig 構造体にて指定します。
  * \sa CriFsConfig
- * \sa criFs_InitializeLibrary
+ * \sa CriAtomExConfig
  */
 typedef enum CriFsThreadModelTag {
 	/*JP
 	 * \brief マルチスレッド
 	 * \par 説明:
 	 * ライブラリは内部でスレッドを作成し、マルチスレッドにて動作します。<br>
-	 * スレッドは ::criFs_InitializeLibrary 関数呼び出し時に作成されます。
-	 */
-	/*EN
-	 * \brief Multithread
-	 * \par Description:
-	 * The library creates threads inside and operates in multithread environment. <br>
-	 * A thread is created when the ::criFs_InitializeLibrary function is called.
+	 * スレッドはCRI File Systemの初期化時に作成されます。
 	 */
 	CRIFS_THREAD_MODEL_MULTI = 0,
 
@@ -161,7 +124,7 @@ typedef enum CriFsThreadModelTag {
 	 * \brief マルチスレッド（ユーザー駆動式）
 	 * \par 説明:
 	 * ライブラリは内部でスレッドを作成し、マルチスレッドにて動作します。<br>
-	 * スレッドは ::criFs_InitializeLibrary 関数呼び出し時に作成されます。<br>
+	 * スレッドはCRI File Systemの初期化時に作成されます。<br>
 	 * サーバー処理自体は作成されたスレッド上で実行されますが、
 	 * CRIFS_THREAD_MODEL_MULTI とは異なり、自動的には実行されません。<br>
 	 * ユーザーは ::criFs_ExecuteMain 関数で明示的にサーバー処理を駆動する必要があります。<br>
@@ -172,26 +135,14 @@ typedef enum CriFsThreadModelTag {
 	/*JP
 	 * \brief ユーザーマルチスレッド
 	 * \par 説明:
-	 * ライブラリ内部ではスレッドを作成しませんが、ユーザーが独自に作成したスレッドからサーバー処理関数（::criFs_ExecuteFileAccess 関数、::criFs_ExecuteDataDecompression 関数）を呼び出せるよう、内部の排他制御は行います。
-	 */
-	/*EN
-	 * \brief User multithread
-	 * \par Description:
-	 * No thread is created but exclusion control is performed inside the library for the server processing functions (::criFs_ExecuteFileAccess, ::criFs_ExecuteDataDecompression) to be able to be called from a user-created thread.
+	 * LE版では使用しない定義です。
 	 */
 	CRIFS_THREAD_MODEL_USER_MULTI = 1,
 
 	/*JP
 	 * \brief シングルスレッド
 	 * \par 説明:
-	 * ライブラリ内部でスレッドを作成しません。また、内部の排他制御も行いません。<br>
-	 * このモデルを選択した場合、各APIとサーバー処理関数（::criFs_ExecuteFileAccess 関数、::criFs_ExecuteDataDecompression 関数）とを同一スレッドから呼び出すようにしてください。
-	 */
-	/*EN
-	 * \brief Single thread
-	 * \par Description:
-	 * No thread is created inside the library. Exclusion control is not performed inside the library either. <br>
-	 * When selecting this model, call the APIs and server processing functions (::criFs_ExecuteFileAccess, ::criFs_ExecuteDataDecompression) from the same thread.
+	 * LE版では使用しない定義です。
 	 */
 	CRIFS_THREAD_MODEL_SINGLE = 2,
 
@@ -203,16 +154,16 @@ typedef enum CriFsThreadModelTag {
  * \brief コンフィギュレーション
  * \par 説明:
  * CRI File Systemライブラリの動作仕様を指定するための構造体です。<br>
- * ライブラリ初期化時（ ::criFs_InitializeLibrary 関数）に引数として本構造体を指定します。<br>
+ * ::CriAtomExConfig::fs_config に本構造体を指定します。<br>
  * \par
  * CRI File Systemライブラリは、初期化時に指定されたコンフィギュレーションに応じて、内部リソースを必要な数分だけ確保します。<br>
  * そのため、コンフィギュレーションに指定する値を小さくすることで、ライブラリが必要とするメモリのサイズを小さく抑えることが可能です。<br>
  * ただし、コンフィギュレーションに指定した数以上のハンドルを確保することはできなくなるため、値を小さくしすぎると、ハンドルの確保に失敗する可能性があります。<br>
  * \par 備考:
- * デフォルト設定を使用する場合、 ::criFs_SetDefaultConfig 関数でデフォルトパラメータをセットし、 ::criFs_InitializeLibrary 関数に指定してください。<br>
+ * デフォルト設定を使用する場合、 ::criFs_SetDefaultConfig 関数でデフォルトパラメータをセットし、 ::CriAtomExConfig::fs_config に指定してください。<br>
  * \attention
  * 将来的にメンバーが増える可能性に備え、設定前に::criFs_SetDefaultConfig 関数で初期化してから使用してください。<br>
- * \sa criFs_InitializeLibrary, criFs_SetDefaultConfig
+ * \sa CriAtomExConfig, criFs_SetDefaultConfig
  */
 typedef struct CriFsConfigTag {
 	/*JP
@@ -245,38 +196,14 @@ typedef struct CriFsConfigTag {
 	/*JP
 		\brief 使用するCriFsLoaderの数
 		\par 説明:
-		アプリケーション中で使用するローダー（CriFsLoader）の数を指定します。<br>
-		アプリケーション中で ::criFsLoader_Create 関数を使用してローダーを作成する場合、
-		本パラメータに使用するローダーの数を指定する必要があります。<br>
-		<br>
-		num_loadersには「同時に使用するローダーの最大数」を指定します。<br>
-		例えば、 ::criFsLoader_Create 関数と ::criFsLoader_Destroy 関数を交互に続けて実行するケースにおいては、
-		最大同時には1つのローダーしか使用しないため、関数の呼び出し回数に関係なくnum_loadersに1を指定することが可能です。<br>
-		逆に、ある場面でローダーを10個使用する場合には、その他の場面でローダーを全く使用しない場合であっても、
-		num_loadersに10を指定する必要があります。<br>
-		\par 備考:
-		CRI File Systemライブラリは、使用するローダーの数分だけのメモリを初期化時に要求します。<br>
-		そのため、num_loadersに必要最小限の値をセットすることで、ライブラリが必要とするメモリのサイズを抑えることが可能です。<br>
-		\sa criFsLoader_Create, criFsLoader_Destroy
+		LE版では使用しないパラメータです。
 	*/
 	CriSint32 num_loaders;
 
 	/*JP
 		\brief 使用するCriFsGroupLoaderの数
 		\par 説明:
-		アプリケーション中で使用するグループローダー（CriFsGroupLoader）の数を指定します。<br>
-		アプリケーション中で ::criFsGroupLoader_Create 関数を使用してグループローダーを作成する場合、
-		本パラメータに使用するグループローダーの数を指定する必要があります。<br>
-		<br>
-		num_group_loadersには「同時に使用するグループローダーの最大数」を指定します。<br>
-		例えば、 ::criFsGroupLoader_Create 関数と ::criFsGroupLoader_Destroy 関数を交互に続けて実行するケースにおいては、
-		最大同時には1つのグループローダーしか使用しないため、関数の呼び出し回数に関係なくnum_group_loadersに1を指定することが可能です。<br>
-		逆に、ある場面でグループローダーを10個使用する場合には、その他の場面でグループローダーを全く使用しない場合であっても、
-		num_group_loadersに10を指定する必要があります。<br>
-		\par 備考:
-		CRI File Systemライブラリは、使用するグループローダーの数分だけのメモリを初期化時に要求します。<br>
-		そのため、num_group_loadersに必要最小限の値をセットすることで、ライブラリが必要とするメモリのサイズを抑えることが可能です。<br>
-		\sa criFsGroupLoader_Create, criFsGroupLoader_Destroy
+		LE版では使用しないパラメータです。
 	*/
 	CriSint32 num_group_loaders;
 
@@ -329,18 +256,18 @@ typedef struct CriFsConfigTag {
 		\brief 最大同時バインド数
 		\par 説明:
 		アプリケーション中でバインド処理を行い、保持するバインドID（CriFsBindId）の数を指定します。<br>
-		アプリケーション中で ::criFsBinder_BindCpk 関数等を使用してバインド処理を行う場合、
+		アプリケーション中で ::criFsBinder_BindFile 関数等を使用してバインド処理を行う場合、
 		本パラメータに使用するバインドIDの数を指定する必要があります。<br>
 		<br>
 		max_bindsには「同時に使用するバインドIDの最大数」を指定します。<br>
-		例えば、 ::criFsBinder_BindCpk 関数と ::criFsBinder_Unbind 関数を交互に続けて実行するケースにおいては、
+		例えば、 ::criFsBinder_BindFile 関数と ::criFsBinder_Unbind 関数を交互に続けて実行するケースにおいては、
 		最大同時には1つのバインドIDしか使用しないため、関数の呼び出し回数に関係なくmax_bindsに1を指定することが可能です。<br>
 		逆に、ある場面でバインドIDを10個使用する場合には、その他の場面でバインドを一切行わない場合であっても、
 		max_bindsに10を指定する必要があります。<br>
 		\par 備考:
 		CRI File Systemライブラリは、使用するバインドIDの数分だけのメモリを初期化時に要求します。<br>
 		そのため、max_bindsに必要最小限の値をセットすることで、ライブラリが必要とするメモリのサイズを抑えることが可能です。<br>
-		\sa criFsBinder_BindCpk, criFsBinder_BindFile, criFsBinder_BindFiles, criFsBinder_BindDirectory, criFsBinder_Unbind
+		\sa criFsBinder_BindFile, criFsBinder_BindDirectory, criFsBinder_Unbind
 	*/
 	CriSint32 max_binds;
 
@@ -361,12 +288,8 @@ typedef struct CriFsConfigTag {
 		## ファイルがオープンされる場面
 		|関数					|備考	|
 		| --- | --- |
-		|criFsBinder_BindCpk	|オープンされるファイルの数は1つ。<br> criFsBinder_Unbind 関数が実行されるまでの間ファイルはオープンされ続ける。	|
 		|criFsBinder_BindFile	|オープンされるファイルの数は1つ。<br> criFsBinder_Unbind 関数が実行されるまでの間ファイルはオープンされ続ける。	|
-		|criFsBinder_BindFiles	|リストに含まれる数分ファイルがオープンされる。<br> criFsBinder_Unbind 関数が実行されるまでファイルはオープンされ続ける。	|
-		|criFsLoader_Load		|オープンされるファイルの数は1つ。<br> ロードが完了するまでの間ファイルはオープンされ続ける。<br> バインダーを指定した場合、ファイルはオープンされない（バインダーが既にオープン済みのため）。	|
 		|criFsStdio_OpenFile	|オープンされるファイルの数は1つ。<br> criFsStdio_CloseFile 関数が実行されるまでの間ファイルはオープンされ続ける。<br> バインダーを指定した場合、ファイルはオープンされない（バインダーが既にオープン済みのため）。	|
-		|criFsInstaller_Copy	|オープンされるファイルの数は2つ。<br> ファイルコピーが完了するまでの間ファイルはオープンされ続ける。<br> バインダーを指定した場合、オープンされるファイルは1つになる（1つをバインダーが既にオープン済みのため）。	|
 		\attention
 		ブリッジライブラリを使用してADXライブラリや救声主ライブラリを併用する場合、
 		ADXTハンドルやcriSsPlyハンドルは内部的にCriFsStdioハンドルを作成します。<br>
@@ -379,7 +302,7 @@ typedef struct CriFsConfigTag {
 		\brief パスの最大長（バイト単位）
 		\par 説明:
 		アプリケーション中で指定するファイルパスの最大長を指定します。<br>
-		アプリケーション中で ::criFsLoader_Load 関数等を使用してファイルにアクセスする場合、
+		アプリケーション中で ::criFsStdio_OpenFile 関数等を使用してファイルにアクセスする場合、
 		本パラメータにアプリケーションで使用するパス文字列の最大長を指定する必要があります。<br>
 		<br>
 		max_pathには「使用するパス文字列の最大数」を指定します。<br>
@@ -424,18 +347,6 @@ typedef struct CriFsConfigTag {
 	 */
 	CriBool enable_crc_check;
 } CriFsConfig;
-
-/*JP
- * \brief ファイルオープンエラー発生時のリトライ方法
- */
-
-/*JP
- * \brief ファイルリードエラー発生時のリトライ方法
- */
-
-/*JP
- * \brief デフォルトのパス区切り文字の設定
- */
 
 /*JP
  * \brief ファイルI/Oモードの設定 
@@ -498,7 +409,6 @@ typedef void *(CRIAPI *CriFsMallocFunc)(void *obj, CriUint32 size);
  */
 typedef void (CRIAPI *CriFsFreeFunc)(void *obj, void *mem);
 
-
 /*==========================================================================
  *      CriFsIo API
  *=========================================================================*/
@@ -524,7 +434,6 @@ typedef enum CriFsDeviceIdTag {
 	/* enum be 4bytes */
 	CRIFS_DEVICE_ENUM_BE_SINT32 = 0x7fffffff
 } CriFsDeviceId;
-
 
 /*JP
  * \brief ファイルオープンモード
@@ -890,23 +799,15 @@ typedef struct CriFsIoInterfaceTag {
 	 * \param[in]	filehn		ファイルハンドル
 	 * \param[in]	callback    読み込みプログレス加算コールバック
 	 * \param[in]	obj			内部オブジェクト
+	 * \return	CriFsIoError	エラーコード
 	 * \par 説明:
-	 * 本関数は、::criFsLoader_GetProgress で得られる進捗を、単位読み込みサイズより
-	 * 細かい粒度で更新させるための、読み込みプログレス加算コールバックを設定する関数です。<br>
-	 * 本関数を実装しない場合や、本関数で渡されたコールバック関数を使用しない場合、
-	 * ::criFsLoader_GetProgress で得られる進捗は、基本的に単位読み込みサイズ毎に更新されます。<br>
+	 * 読み込みの進捗を、単位読み込みサイズより細かい粒度で更新させるための、
+	 * 読み込みプログレス加算コールバックを設定する関数です。<br>
 	 * 本関数を実装する場合は、渡されたコールバック関数を Read 関数内で呼び出してください。
 	 * また、呼び出す際には第一引数に obj、第二引数にメモリへの読み込みが完了したサイズを
 	 * バイト単位で渡してください。<br>
-	 * 例えば、リード要求をデバイス内で 8192byte ずつに分割して読み込む場合は、
-	 * 8192byte の読み込み完了毎に、第二引数に 8192 を渡して呼び出してください。<br>
-	 * この、読み込みプログレス加算コールバック呼び出しによって ::criFsLoader_GetProgress
-	 * で得られる進捗が更新されます。単位読み込みサイズより細かい粒度で更新を
-	 * 行うことで ::criFsLoader_GetProgress で得られる進捗の粒度が細かくなります。<br>
 	 * \par 備考:
-	 * 読み込みリクエストより細かい粒度で読み込み進捗を取得できない場合は、
-	 * 実装するメリットはありません。
-	 * \sa ::criFsLoader_GetProgress
+	 * 本関数を実装しない場合は NULL を指定してください。<br>
 	 */
 	CriFsIoError (CRIAPI *SetAddReadProgressCallback)(CriFsFileHn filehn, void(*callback)(void*, CriSint32), void* obj);
 
@@ -1040,6 +941,7 @@ typedef enum {
 	/* enum be 4bytes */
 	CRIFSBINDER_STATUS_ENUM_BE_SINT32 = 0x7FFFFFFF
 } CriFsBinderStatus;
+
 /*==========================================================================
  *      CriFsLoader API
  *=========================================================================*/
@@ -1048,15 +950,6 @@ struct CriFsLoaderObjTag;
  * \brief CriFsLoaderハンドル
  */
 typedef struct CriFsLoaderObjTag *CriFsLoaderHn;
-
-
-
-/*JP
- * \brief ロードステータス
- */
-/*EN
- * \brief Loading Status
- */
 
 /*JP
  * \brief ローダープライオリティ
@@ -1073,20 +966,6 @@ typedef enum {
 	/* enum be 4bytes */
 	CRIFSLOADER_PRIORITY_ENUM_BE_SINT32 = 0x7FFFFFFF
 } CriFsLoaderPriority;
-
-/*==========================================================================
- *      Group Loader API
- *=========================================================================*/
-
-
-
-/*==========================================================================
- *      Log Output API
- *=========================================================================*/
-/*JP
- * \brief アクセスログ出力モード
- */
-
 
 /*==========================================================================
  *      CriFsStdio API
@@ -1111,11 +990,13 @@ typedef enum {
 /*JP
  * \brief ファイル削除結果
  */
-
-
-/*==========================================================================
- *      Load Limiter API
- *=========================================================================*/
+typedef enum {
+	CRIFSSTDIO_NOT_EXECUTED = 0,		/*JP< 削除操作が行われなかった	*/
+	CRIFSSTDIO_FILE_REMOVED = 1,		/*JP< 正常終了					*/
+	CRIFSSTDIO_IO_ERROR_OCCURRD =2,		/*JP< I/Oエラーが発生			*/
+	/* enum is 4bytes */
+	CRIFSSTDIO_REMOVE_RESULT_ENUM_IS_4BYTE = 0x7FFFFFFF
+} CriFsStdioRemoveResult;
 
 /***************************************************************************
  *      変数宣言
@@ -1138,7 +1019,7 @@ extern "C" {
  * \ingroup FSLIB_CRIFS
  * \param[in]	p_config	コンフィギュレーション
  * \par 説明:
- * ::criFs_InitializeLibrary 関数に設定するコンフィギュレーション（ ::CriFsConfig ）に、デフォルトの値をセットします。<br>
+ * ::CriAtomExConfig::fs_config に設定するCRI File System の初期化パラメーター（ ::CriFsConfig ）に、デフォルトの値をセットします。<br>
  * \par 補足:
  * コンフィギュレーションに設定する各パラメータを、アプリケーションで使用するハンドルの数に応じて調節することで、
  * ライブラリが必要とするメモリサイズを小さく抑えることが可能です。<br>
@@ -1166,9 +1047,6 @@ extern "C" {
 	(p_config)->version_string		= CRI_FS_VER_NUM;\
 	(p_config)->enable_crc_check	= CRI_FALSE;\
 }
-
-
-
 
 /*JP
  * \brief メモリ確保関数の登録
@@ -1266,12 +1144,17 @@ void CRIAPI criFs_SetUserMallocFunction(CriFsMallocFunc func, void *obj);
  */
 void CRIAPI criFs_SetUserFreeFunction(CriFsFreeFunc func, void *obj);
 
-
-
-
-
-
-
+/*JP
+ * \brief サーバー処理の実行
+ * \ingroup FSLIB_CRIFS
+ * \return	CriError	エラーコード
+ * \par 説明:
+ * CRI File Systemライブラリの内部状態を更新します。<br>
+ * アプリケーションは、この関数を定期的（毎フレーム1回程度）に実行する必要があります。<br>
+ * \attention
+ * criFs_ExecuteMain を実行しない場合、ファイルのロードが進まない等の問題が発生する可能性があります。<br>
+ */
+CriError CRIAPI criFs_ExecuteMain(void);
 
 /*JP
  * \brief バインダー使用数の取得
@@ -1284,12 +1167,6 @@ void CRIAPI criFs_SetUserFreeFunction(CriFsFreeFunc func, void *obj);
  * バインダーの使用数に関する情報を取得します。<br>
  */
 CriError CRIAPI criFs_GetNumUsedBinders(CriSint32 *cur_num, CriSint32 *max_num, CriSint32 *limit);
-
-
-
-
-
-
 
 /*JP
  * \brief I/O選択コールバックの登録
@@ -1359,6 +1236,70 @@ CriError CRIAPI criFs_GetNumUsedBinders(CriSint32 *cur_num, CriSint32 *max_num, 
  */
 CriError CRIAPI criFs_SetSelectIoCallback(CriFsSelectIoCbFunc func);
 
+/*JP
+
+ * \brief デフォルトI/Oインターフェイスの取得
+ * \ingroup FSLIB_CRIFS
+ * \param[out]	ioif	I/Oインターフェイス
+ * \return	CriError	エラーコード
+ * \par 説明:
+ * CRI File Systemライブラリがデフォルトで利用するI/Oインターフェイスを取得します。<br>
+ * I/O選択コールバック（::CriFsSelectIoCbFunc ）内でデフォルトの処理をさせたい場合には、
+ * 本関数で取得したI/Oインターフェイスを、出力値として返してください。<br>
+ * \code
+ * // 独自のI/Oインターフェイスを定義
+ * // 備考）構造体のメンバー関数はユーザーが独自に実装。
+ * static CriFsIoInterface g_userIoInterface = {
+ * 	userExists,
+ * 	userRemove,
+ * 	userRename,
+ * 	userOpen,
+ * 	userClose,
+ * 	userGetFileSize,
+ * 	userRead,
+ * 	userIsReadComplete,
+ * 	userGetReadSize,
+ * 	userWrite,
+ * 	userIsWriteComplete,
+ * 	userGetWriteSize,
+ * 	userFlush,
+ * 	userResize,
+ * 	userGetNativeFileHandle
+ * };
+ *
+ * // I/O選択コールバック関数
+ * CriError user_select_io_callback(
+ * 	const CriChar8 *path, CriFsDeviceId *device_id, CriFsIoInterfacePtr *ioif)
+ * {
+ * 	// パスを解析し、デバイスのIDを特定する
+ * 	if (strncmp(path, …) == 0) {
+ * 		(*device_id) = CRIFS_DEVICE_～;
+ * 	} else {
+ * 		(*device_id) = CRIFS_DEFAULT_DEVICE;
+ * 	}
+ *
+ * 	// sample.binのみを独自インターフェイスで処理する
+ * 	if (strcmp(path, "sample.bin") == 0) {
+ * 		(*ioif) = g_userIoInterface;
+ * 	} else {
+ * 		// 他のファイルはデフォルトI/Oインターフェイスで処理
+ * 		criFs_GetDefaultIoInterface(ioif);
+ * 	}
+ *
+ * 	return (CRIERR_OK);
+ * }
+ *
+ * int main(…)
+ * {
+ * 		：
+ * 	// I/O選択コールバックを登録
+ * 	criFs_SetSelectIoCallback(user_select_io_callback);
+ * 		：
+ * }
+ * \endcode
+ * \sa CriFsSelectIoCbFunc, criFs_SetSelectIoCallback
+ */
+CriError CRIAPI criFs_GetDefaultIoInterface(CriFsIoInterfacePtr *ioif);
 
 /*JP
  * \brief ファイルI/Oモードの設定
@@ -1369,7 +1310,7 @@ CriError CRIAPI criFs_SetSelectIoCallback(CriFsSelectIoCbFunc func);
  * CRI File Systemライブラリ全体のファイルI/Oモードを設定します。<br>
  * ::CRIFS_FILE_IO_MODE_SHARE_FILE_HANDLE を設定すると、ファイルハンドルをライブラリ内部で共有
  * し、ファイルアクセスを効率良く行います。<br>
- * 具体的には、::criFsBinder_BindCpk 関数、::criFsBinder_BindFile 関数を呼び出し時に作成
+ * 具体的には、::criFsBinder_BindFile 関数を呼び出し時に作成
  * したファイルハンドルはアンバインドするまでライブラリ内部で保持し、保持中のファイルに対するアクセスでは
  * ファイルオープンが発生しません。<br>
  * <br>
@@ -1389,13 +1330,8 @@ CriError CRIAPI criFs_SetSelectIoCallback(CriFsSelectIoCbFunc func);
 CriError CRIAPI criFs_ControlFileIoMode(CriFsFileIoMode io_mode);
 
 /*==========================================================================
- *      CriFsIo API
- *=========================================================================*/
-
-/*==========================================================================
  *      CriFsBinder API
  *=========================================================================*/
-
 /*JP
  * \brief バインダーの生成
  * \ingroup FSLIB_BINDER
@@ -1432,7 +1368,7 @@ CriError CRIAPI criFsBinder_GetWorkSize(CriSint32 *work_size);
 /*JP
  * \brief CriFsBinderの作成
  * \ingroup FSLIB_BINDER
- * \param[out]	binder		CriFsBinderハンドル
+ * \param[out]	bndrhn		CriFsBinderハンドル
  * \param[in]	work		ワーク領域
  * \param[in]	work_size	ワーク領域サイズ
  * \return	CriError	エラーコード
@@ -1449,19 +1385,10 @@ CriError CRIAPI criFsBinder_GetWorkSize(CriSint32 *work_size);
  * バインダー作成前に ::criFsBinder_GetWorkSize 関数で取得したサイズ分のメモリを確保し、本関数に指定してください。<br>
  * <br>
  * 本関数で作成したバインダーは、デフォルト状態では同時に1回しかバインド処理が行えません。<br>
- * （ライブラリ初期化時に ::CriFsConfig::max_binds で指定した同時バインド可能な最大数を超えていないとしても、
- * 同時に2回のバインドを行うとエラーが発生します。）<br>
- * 本関数で作成したバインダーで同時に2回以上のバインド処理を行う場合、
- * ::criFsBinder_AddResourceForBinding 関数で追加のリソースを指定する必要があります。<br>
- * <br>
- * 本関数でバインダーを作成した場合でも、 ::criFsBinder_BindFiles 関数で複数のファイルをバインドする場合には、
- * 別途ファイルオープン用のリソースがバインドするファイルの数分だけ必要となります。<br>
- * ::criFsBinder_BindFiles 関数を使用する場合には、
- * 想定されるファイル数の上限をライブラリ初期化時に ::CriFsConfig::max_files に指定してください。
  * \attention
  * バインダーを破棄する（ ::criFsBinder_Destroy 関数を実行する）までは、ワーク領域に対する読み書きが発生します。<br>
  * ワーク領域として指定したメモリは、バインダーを破棄するまでは解放しないでください。<br>
- * \sa criFsBinder_GetWorkSize, criFsBinder_AddResourceForBinding
+ * \sa criFsBinder_GetWorkSize
  */
 CriError CRIAPI criFsBinder_CreateWithWork(CriFsBinderHn *bndrhn, void *work, CriSint32 work_size);
 
@@ -1475,7 +1402,6 @@ CriError CRIAPI criFsBinder_CreateWithWork(CriFsBinderHn *bndrhn, void *work, Cr
  * \par 注意：
  * 破棄するバインダーにバインドされているバインドIDも同時に破棄されます。<br>
  * 本関数で破棄できるのは、::criFsBinder_Create 関数により生成されたバインダーハンドルのみです。<br>
- * ::criFsBinder_GetHandle 関数により CriFsBindId から取得されたバインダーハンドルは破棄できません。<br>
  * CriFsBindId については ::criFsBinder_Unbind 関数をご使用ください。
  *
  * \sa criFsBinder_Create() criFsBinder_Unbind()
@@ -1531,6 +1457,7 @@ CriError CRIAPI criFsBinder_Destroy(CriFsBinderHn bndrhn);
  * \sa criFsBinder_GetWorkSizeForBindFile(), criFsBinder_SetUserHeapFunc(), criFsBinder_GetStatus(), criFsBinder_Unbind()
  */
 CriError CRIAPI criFsBinder_BindFile(CriFsBinderHn bndrhn, CriFsBinderHn srcbndrhn, const CriChar8 *path, void *work, CriSint32 worksize, CriFsBindId *bndrid);
+
 /*JP
  * \brief ファイルセクションのバインド
  * \ingroup FSLIB_BINDER
@@ -1598,9 +1525,39 @@ CriError CRIAPI criFsBinder_BindFileSection(
 	CriUint64 offset, CriSint32 size, const CriChar8 *section_name,
 	void *work, CriSint32 worksize, CriFsBindId *bndrid);
 
-/*==========================================================================
- *      CriFsLoader API
- *=========================================================================*/
+/*JP
+ * \brief バインドIDの削除（アンバインド）：完了復帰関数
+ * \ingroup FSLIB_BINDER
+ * \param[in]	bndrid		バインドID
+ * \return		CriError	エラーコード
+ * \par 説明：
+ * バインドIDをバインダーから削除します。<br>
+ * 本関数は完了復帰関数です。
+ * 指定されたバインドIDを削除できない場合、CRIERR_NGを返します。<br>
+ * \par 補足：
+ * 必要に応じてファイルのクローズ処理を行いますので、実行環境により数msecかかる場合があります。<br>
+ * アンバインドするバインドIDに依存している他のバインドIDも同時にアンバインドされます（暗黙的アンバインド）。<br>
+ * 例えば、CPKバインドIDのコンテンツファイルをFILEバインドしているバインドIDは、
+ * 参照元のCPKバインドIDがアンバインドされると、暗黙的アンバンドされます。
+ * 暗黙的にアンバインドされた項目は、暗黙的アンバインドリストに追加されます。<br>
+ * 暗黙的アンバインドされたバインドIDは、通常どおりにcriFsBinder_Unbind関数でアンバインドするか、
+ * criFsBinder_CleanImplicitUnbindList関数で暗黙的アンバインドリストをクリアする必要があります。
+ * \par 例：
+ * \code
+ * // CPKファイルのバインド
+ * criFsBinder_BindCpk(bndrhn, NULL, cpkpath, cpkwk, cpkwksz, &cpkid);
+ * 	:
+ * // fileidは、cpkidのコンテンツファイルをバインド
+ * criFsBinder_BindFile(bndrhn, bndrhn, cntspath, filewk, filewksz, &fileid);
+ * 	:
+ * // CPKバインドIDのアンバインド
+ * criFsBinder_Unbind(cpkid);	// ここでfileidは暗黙的アンバインドされる。
+ * // FileバインドIDのアンバインド
+ * criFsBinder_Unbind(fileid);
+ * \endcode
+ * \sa criFsBinder_BindCpk(), criFsBinder_BindFile(), criFsBinder_SetUserHeapFunc(), criFsBinder_CleanImplicitUnbindList()
+ */
+CriError CRIAPI criFsBinder_Unbind(CriFsBindId bndrid);
 
 /*JP
  * \brief バインド状態の取得
@@ -1617,19 +1574,30 @@ CriError CRIAPI criFsBinder_BindFileSection(
  * CriFsBinderStatus status;
  * criFsBinder_GetStatus(bndrid, &status);
  * \endcode
- * \sa criFsBinder_BindCpk(), criFsBinder_BindFile(), criFsBinder_BindFiles()
+ * \sa criFsBinder_BindFile()
  */
 CriError CRIAPI criFsBinder_GetStatus(CriFsBindId bndrid, CriFsBinderStatus *status);
 
 /*==========================================================================
- *      CriFsGroupLoader API
+ *      CriFsLoader API
  *=========================================================================*/
-
-/*==========================================================================
- *      Log Output API
- *=========================================================================*/
-
-
+/*JP
+ * \brief CriFsLoaderの破棄
+ * \ingroup FSLIB_BASIC
+ * \param[in]	loader	CriFsLoaderハンドル
+ * \return	CriError	エラーコード
+ * \par 説明:
+ * CriFsLoaderを破棄します。
+ */
+/*EN
+ * \brief Destroy CriFsLoader
+ * \ingroup FSLIB_BASIC
+ * \param[in]	loader	CriFsLoader handle
+ * \return	CriError	Error information
+ * \par
+ * This function deletes the CriFsLoader.
+ */
+CriError CRIAPI criFsLoader_Destroy(CriFsLoaderHn loader);
 /*==========================================================================
  *      CriFsStdio API
  *=========================================================================*/
@@ -1686,6 +1654,18 @@ CriError CRIAPI criFsStdio_CloseFile(CriFsStdioHn stdhn);
 CriSint64 CRIAPI criFsStdio_GetFileSize(CriFsStdioHn stdhn);
 
 /*JP
+ * \brief ANSI C に準じたファイルリードオフセットの取得
+ * \ingroup FSLIB_CRIFSSTDIO
+ * \param[in] stdhn リードオフセットを取得したいファイルのCriFsStdioハンドル
+ * \return CriSint64 指定したハンドルが有効であれば、リードオフセット（byte）を返します。
+ * \par 説明：
+ * 指定したファイルの読込位置を取得します。<br>
+ * 第一引数には、読込位置を取得したいファイルの、CriFsStdioハンドルを指定します。<br>
+ * \sa criFsStdio_SeekFile
+ */
+CriSint64 CRIAPI criFsStdio_TellFileOffset(CriFsStdioHn stdhn);
+
+/*JP
  * \brief ANSI C に準じた ファイルリードオフセットのシーク
  * \ingroup FSLIB_CRIFSSTDIO
  * \param[in] rdr                リードオフセットをシークしたいファイルのCriFsStdioハンドル
@@ -1709,6 +1689,38 @@ CriSint64 CRIAPI criFsStdio_GetFileSize(CriFsStdioHn stdhn);
 CriSint64 CRIAPI criFsStdio_SeekFile(CriFsStdioHn rdr, CriSint64 offset, CRIFSSTDIO_SEEK_TYPE seek_type);
 
 /*JP
+ * \brief ANSI C に準じたAPIに基づくファイル読込用中間バッファーの設定
+ * \ingroup FSLIB_CRIFSSTDIO
+ * \param[in] stdhn            中間バッファーを設定したいCriFsStdioハンドル
+ * \param[in] temp_buffer      中間バッファーの先頭アドレス
+ * \param[in] temp_buffer_size 中間バッファーのサイズ（byte）
+ * \return CriSint64 中間バッファー設定後のファイル読込位置
+ * \par 説明：
+ * 指定したファイルを読み込む際の中間バッファーを設定します。<br>
+ * 第一引数には、中間バッファーを設定したいCriFsStdioハンドルを指定します。<br>
+ * 第二引数には、中間バッファーとして利用するメモリ領域の先頭アドレスを指定します。
+ * NULLを指定した場合、中間バッファーを使いません。<br>
+ * 第三引数には、中間バッファーのサイズを指定します。単位はbyteです。
+ * 0を指定した場合、第二引数に有効なアドレスを指定していても、中間バッファーを使いません。<br>
+ * \attention
+ * criFsStdio_OpenFile()で得られたファイルハンドルは、デフォルトでは中間バッファーを持ちません。<br>
+ * 中間バッファーが必要な場合、本関数で設定する必要があります。<br>
+ * 中間バッファーを設定すると、最大で temp_buffer_size 分のデータをファイルから
+ * 中間バッファーへ読み込むようになります。<br>
+ * 中間バッファー内にデータがある限り、
+ * criFsStdio_ReadFile()によるファイル読込はメモリコピーになるため、
+ * 連続して細かいファイル読込を行う場合
+ * 物理的なファイルアクセスの発生頻度を抑えることができます。<br>
+ * ただし、criFsStdio_SeekFile()で中間バッファーの有効範囲外にシークすると、
+ * 中間バッファーの内容が破棄されます。
+ * \sa criFsStdio_TellFileOffset
+ * \sa criFsStdio_SeekFile
+ * \sa criFsStdio_OpenFile
+ * \sa criFsStdio_ReadFile
+ */
+CriSint64 CRIAPI criFsStdio_SetInterstageBuffer(CriFsStdioHn stdhn, CriUint8 *temp_buffer, CriUint32 temp_buffer_size);
+
+/*JP
  * \brief ANSI C に準じたAPIに基づくファイルからのデータ読込
  * \ingroup FSLIB_CRIFSSTDIO
  * \param[in] stdhn 読込元のCriFsStdioハンドル
@@ -1730,6 +1742,62 @@ CriSint64 CRIAPI criFsStdio_SeekFile(CriFsStdioHn rdr, CriSint64 offset, CRIFSST
  */
 CriSint64 CRIAPI criFsStdio_ReadFile(CriFsStdioHn stdhn, CriSint64 rsize, void *buf, CriSint64 bsize);
 
+/*JP
+ * \brief ANSI C に準じたAPIに基づくデータのファイル書込
+ * \ingroup FSLIB_CRIFSSTDIO
+ * \param[in] stdhn 書込先のCriFsStdioハンドル
+ * \param[in] rsize 書込要求サイズ（byte）
+ * \param[in] buf   書込元バッファー
+ * \param[in] bsize 書込元バッファーのサイズ（byte）
+ * \return CriSint64 書込成功 書き込めたサイズ（byte）<br>
+ *                   書込失敗 -1
+ * \par 説明：
+ * ファイルからデータを指定サイズ（byte）分読み込みます。<br>
+ * 第一引数には、データの書込先であるファイルのCriFsStdioハンドルを指定します。<br>
+ * 第二引数には、書き込むサイズを指定します。<br>
+ * 第三引数には、書込元となるデータのバッファーを指定します。<br>
+ * 第四引数には、書込元となるデータのバッファーサイズを指定します。<br>
+ * \attention
+ * 戻り値は、書込に成功したサイズ（byte）です。<br>
+ * 書込に失敗した場合、-1を返します。
+ * 本関数は、ファイル書き込みをサポートしているプラットフォームにおいてのみ使用することができます。<br>
+ * ファイル書き込みをサポートしていないプラットフォームで本関数を呼び出すと、<br>
+ * リンク時にシンボルが見つからず、ビルドエラーになります。
+ */
+CriSint64 CRIAPI criFsStdio_WriteFile(CriFsStdioHn stdhn, CriSint64 rsize, void *buf, CriSint64 bsize);
+
+/*JP
+ * \brief CriFsStdioハンドルのファイル読み込みプライオリティを変更
+ * \ingroup FSLIB_CRIFSSTDIO
+ * \param[in] stdhn プライオリティを変更したいCriFsStdioハンドル
+ * \param[in] prio  変更したいプライオリティの値
+ * \return CriError CRIERR_OK 成功<br>
+ *                  その他   失敗
+ * \par 説明：
+ * criFsStdio_ReadFile()を使ったファイル読み込み優先度を、CriFsStdioハンドル毎に設定します。<br>
+ */
+CriError CRIAPI criFsStdio_SetReadPriority(CriFsStdioHn stdhn, CriFsLoaderPriority prio);
+
+/*JP
+ * \brief ファイルの削除
+ * \ingroup FSLIB_CRIFSSTDIO
+ * \param[in]	binder		削除したいファイルがバインドされているCriFsBinderのハンドル
+ * \param[in]	path		削除するファイルのパス
+ * \param[out]	result		削除結果
+ * \return		CriError	エラーコード
+ * \par 説明：
+ * 指定したファイルを削除します。<br>
+ * ファイルの削除に成功した場合、出力値（ result ）に CRIFSSTDIO_FILE_REMOVED がセットされます。<br>
+ * 指定したファイルが存在しない場合や、読み込み専用ファイルを削除しようとした場合、
+ * ファイルの削除に失敗し、出力値（ result ）に CRIFSSTDIO_IO_ERROR_OCCURRD がセットされます。<br>
+ * 本関数は、ファイル書き込みをサポートしているプラットフォームにおいてのみ使用することができます。<br>
+ * \par 備考：
+ * 指定した引数が不正な場合や、ファイル削除用のハンドルが確保できない場合、
+ * 出力値（ result ）に CRIFSSTDIO_NOT_EXECUTED がセットされ、
+ * 関数の戻り値がエラー値（ CRIERR_OK 以外の値）になります。<br>
+ */
+CriError CRIAPI criFsStdio_RemoveFile(
+	CriFsBinderHn binder, const CriChar8 *path, CriFsStdioRemoveResult *result);
 #ifdef __cplusplus
 }
 #endif

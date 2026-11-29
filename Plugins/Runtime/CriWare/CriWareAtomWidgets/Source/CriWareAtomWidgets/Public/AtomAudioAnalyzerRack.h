@@ -124,6 +124,13 @@ namespace AtomWidgets
 			TitleTooltipText = NewTooltip;
 		}
 
+		// Replaces the plain title text with a custom widget (e.g. a bus/device selector
+		// combo box) in the title bar. Pass an unset TSharedPtr to go back to plain text.
+		void SetTitleWidget(TSharedPtr<SWidget> InTitleWidget)
+		{
+			CustomTitleWidget = InTitleWidget;
+		}
+
 	protected:
 		CRI_API virtual TSharedRef<FTabManager::FArea> CreatePrimaryArea(const TArray<const FAudioAnalyzerRackUnitTypeInfo*>& RackUnitTypes);
 
@@ -149,6 +156,7 @@ namespace AtomWidgets
 
 		FText TitleText;
 		FText TitleTooltipText;
+		TSharedPtr<SWidget> CustomTitleWidget;
 	};
 }
 

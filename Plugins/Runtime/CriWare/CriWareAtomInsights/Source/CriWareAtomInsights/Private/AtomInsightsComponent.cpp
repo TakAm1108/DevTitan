@@ -1,6 +1,7 @@
 ﻿
 #include "AtomInsightsComponent.h"
 
+#include "Insights/IInsightsManager.h"
 #include "Modules/ModuleManager.h"
 #include "Trace/StoreClient.h"
 #include "TraceServices/Model/Diagnostics.h"
@@ -49,6 +50,14 @@ namespace Atom::Insights
 
 			constexpr float TickDelay = 0.5f; // 500 ms. delay between ticks
 			OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, TickDelay);
+
+			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+			TSharedPtr<::Insights::IInsightsManager> InsightsManager = UnrealInsightsModule.GetInsightsManager();
+			if (InsightsManager.IsValid())
+			{
+				InsightsManager->GetSessionAnalysisCompletedEvent().AddSP(this, &FAtomInsightsComponent::OnSessionAnalysisCompletedEvent);
+			}
 		}
 	}
 
@@ -79,7 +88,7 @@ namespace Atom::Insights
 				FOnSpawnTab::CreateRaw(this,  &FAtomInsightsComponent::SpawnTab), 
 				FCanSpawnTab::CreateRaw(this, &FAtomInsightsComponent::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet()   ? Config.TabLabel.GetValue()   : LOCTEXT("AtomInsights_TabTitle", "ADX Atom Insights"))
-				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("AtomInsights_TooltipText", "Open the ADX Atom Insights tab (Only available for standalone game traces)."))
+				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("AtomInsights_TooltipText", "Open the ADX Atom Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateStyle::Get().CreateIcon("AtomInsights.Icon.Submix"));
 
 			const TSharedRef<FWorkspaceItem>* FoundWorkspace = FGlobalTabmanager::Get()->GetLocalWorkspaceMenuRoot()->GetChildItems().FindByPredicate(
@@ -112,6 +121,11 @@ namespace Atom::Insights
 		OnTabSpawn.Broadcast();
 
 		return DockTab;
+	}
+
+	void FAtomInsightsComponent::OnSessionAnalysisCompletedEvent()
+	{
+		OnSessionAnalysisCompleted.Broadcast();
 	}
 
 	bool FAtomInsightsComponent::GetIsLiveSession() const
@@ -151,11 +165,7 @@ namespace Atom::Insights
 					bIsEditorTrace = TraceServicesSessionInfo.TargetType == EBuildTargetType::Editor;
 				}
 
-				// Allow to spawn tab if non-editor trace
-				if (!bIsEditorTrace)
-				{
-					bCanSpawnTab = true;
-				}
+				bCanSpawnTab = true;
 			}
 		}
 

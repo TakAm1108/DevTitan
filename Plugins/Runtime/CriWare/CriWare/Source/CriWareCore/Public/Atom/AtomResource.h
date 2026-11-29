@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -165,6 +165,24 @@ protected:
 		}
 	}
 
+	void SetResourceWork(int32 WorkSize)
+	{
+		// manually call the resource allocator...
+		FCriWareAllocator& Allocator = FCriWareCore::GetPlatform().Atom()->GetMemoryAllocator(ECriWareMemoryType::AtomMemory);
+		ResourceWork = FCriWareAllocator_Native::AllocateMemory((void*)&Allocator, (CriUint32)WorkSize);
+	}
+
+	void ReleaseResourceWork()
+	{
+		if (ResourceWork)
+		{
+			// manually call the resource allocator...
+			FCriWareAllocator& Allocator = FCriWareCore::GetPlatform().Atom()->GetMemoryAllocator(ECriWareMemoryType::AtomMemory);
+			FCriWareAllocator_Native::FreeMemory((void*)&Allocator, ResourceWork);
+			ResourceWork = nullptr;
+		}
+	}
+
 	// todo: a data source proxy/ptr 
 	IAtomSoundResource* Source;
 
@@ -258,6 +276,7 @@ protected:
 	TCriHandleType CriResource;
 	FCriFsBinderPtr FsBinder;
 	void* FsBinderWork = nullptr;
+	void* ResourceWork = nullptr;
 
 	/** For inlined resource, When scope is Unique, keep data localy for exclusive access. */
 	uint8* LocalData = nullptr;
@@ -276,9 +295,9 @@ template <typename T>
 void FAtomStreamableResource<T>::MakeSureIsLoaded(EAtomResourceScope Scope)
 {
 	AsyncLoad(nullptr, ENamedThreads::AnyThread, Scope);
-	if (IsAsyncLoading())
+	FScopeLock Lock(&LoadTaskLock);
+	if (LoadTask)
 	{
-		FScopeLock Lock(&LoadTaskLock);
 		LoadTask->WaitUntilTaskCompletes();
 	}
 }

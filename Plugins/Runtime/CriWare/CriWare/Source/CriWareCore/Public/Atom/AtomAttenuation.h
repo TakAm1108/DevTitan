@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -14,9 +14,12 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
+#include "Engine/EngineTypes.h"
 #include "Curves/CurveFloat.h"
 
 #include "AtomAttenuation.generated.h"
+
+#define CRI_API CRIWARECORE_API
 
 // Forward declarations.
 class UAtomBus;
@@ -37,22 +40,41 @@ enum class EAtomSpatializationAlgorithm : uint8
 UENUM(BlueprintType)
 enum class EAtomAttenuationDistanceModel : uint8
 {
-	//Linear,
+	Linear,
 	Logarithmic,
-	//Inverse,
-	//LogReverse,
-	//NaturalSound,
-	//Custom,
+	Inverse,
+	LogReverse,
+	NaturalSound,
+	Custom,
 };
 
 UENUM(BlueprintType)
 enum class EAtomAttenuationShape : uint8
 {
-	Sphere,
+	AtomSphere UMETA(DisplayName = "Atom Sphere"),
+	AtomCone UMETA(DisplayName = "Atom Cone"),
+	AtomCuboid UMETA(DisplayName = "Atom Cuboid"),
+	AtomCapsule UMETA(DisplayName = "Atom Capsule"),
+	Sphere = 10,
 	Cone,
-	//Box,
-	//Capsule,
+	Box,
+	Capsule,
 };
+
+UENUM(BlueprintType)
+enum class EAtomNaturalSoundFalloffMode : uint8
+{
+	// (Default) Continues attenuating pass falloff max using volume value
+	// specified at the max falloff distance's bounds
+	Continues,
+
+	// Sound goes silent upon leaving the shape
+	Silent,
+
+	// Holds the volume value specified at the shapes falloff bounds
+	Hold,
+};
+
 
 UENUM(BlueprintType)
 enum class EAtomAirAbsorptionMethod : uint8
@@ -93,11 +115,14 @@ enum class EAtomPriorityAttenuationMethod : uint8
 UENUM(BlueprintType)
 enum class EAtomMultiPositionType : uint8
 {
-	// Normal attenuation. Uses only the position of the sound or uses the first given position set with SetMultiplePositions().
+	// Normal source attenuation. Uses only the position of the sound or uses the first given position set.
 	SingleSource,
 
-	// Use all the given positions with the sound attenuation settings.
+	// Enable Multi-Position attenuation. Volume of all positions are summed. Ideal for independent objects (drone swarms, torches/ etc.).
 	MultiSources,
+
+	// Enable Multi-Position attenuation. Uses the loudest source as baseline for normalization. Ideal for natural environments (River, windy areas, etc.). 
+	MultiDirections,
 };
 
 // Defines how to speaker map the sound when using the non-spatialized radius feature
@@ -115,7 +140,7 @@ enum class EAtomNonSpatializedRadiusSpeakerMapMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct CRIWARECORE_API FAtomAttenuationPluginSettings
+struct FAtomAttenuationPluginSettings
 {
 	GENERATED_BODY()
 
@@ -134,7 +159,7 @@ public:
  * The settings for attenuation using BusAtom send.
  */
 USTRUCT(BlueprintType)
-struct CRIWARECORE_API FAtomAttenuationBusSendSettings
+struct FAtomAttenuationBusSendSettings
 {
 	GENERATED_BODY()
 
@@ -175,9 +200,21 @@ struct CRIWARECORE_API FAtomAttenuationBusSendSettings
  * The settings for attenuation from multiple source positions.
  */
 USTRUCT(BlueprintType)
-struct CRIWARECORE_API FAtomMultiPositionSettings
+struct FAtomMultiPositionSettings
 {
 	GENERATED_BODY()
+
+	/** The multi-positioning method used to route and spatialize the sound across speakers. */
+	UPROPERTY(EditAnywhere, Category = MultiPosition, meta = (DisplayName = "Multi-Position Type"))
+	EAtomMultiPositionType MultiPositionType = EAtomMultiPositionType::MultiSources;
+
+	/** Enables volume scaling as the number of audible attenuation positions increases. */
+	UPROPERTY(EditAnywhere, Category = MultiPosition, meta = (InlineEditConditionToggle))
+	bool bEnableDensityHeadroomScale = false;
+
+	/** Scale the volume as the number of audible attenuation positions increases. */
+	UPROPERTY(EditAnywhere, Category = MultiPosition, meta = (DisplayName = "Density Headroom Scale", EditCondition = "bEnableDensityHeadroomScale", ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float DensityHeadroomScale = 0.2f;
 
 	/** Uses the Atom component position as attenuation source positions. */
 	UPROPERTY(EditAnywhere, Category = MultiPosition)
@@ -200,7 +237,7 @@ struct CRIWARECORE_API FAtomMultiPositionSettings
  * The settings for attenuating a sound with Atom.
  */
 USTRUCT(BlueprintType)
-struct CRIWARECORE_API FAtomAttenuationSettings
+struct FAtomAttenuationSettings
 {
 	GENERATED_BODY()
 
@@ -266,6 +303,16 @@ public: // booleans & enums (uint8)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance)
 	EAtomAttenuationShape AttenuationShape;
 
+	// Whether to continue attenuating, go silent, or hold last volume value when beyond falloff bounds and 
+	// 'Attenuation At Max (dB)' is set to a value greater than -60dB.
+	// (Only for 'Natural Sound' Distance Algorithm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance)
+	EAtomNaturalSoundFalloffMode FalloffMode;
+
+	/* The attenuation volume at the falloff distance in decibels (Only for 'Natural Sound' Distance Algorithm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (DisplayName = "Attenuation At Max (dB)", ClampMin = "-60", ClampMax = "0"))
+	float dBAttenuationAtMax;
+
 	/** What method to use to map distance values to frequency absorption values. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationAirAbsorption)
 	EAtomAirAbsorptionMethod AbsorptionMethod;
@@ -289,17 +336,19 @@ public: // booleans & enums (uint8)
 public: // Distance
 
 	/* The dimensions to use for the attenuation shape. Interpretation of the values differ per shape.
-	   Sphere  - X is Sphere Radius. Y and Z are unused
-	   Cone    - X is Cone Radius, Y is Cone Angle, Z is Cone Falloff Angle
+	   Sphere      - X is Sphere Radius. Y and Z are unused
+	   Capsule     - X is Capsule Half Height, Y is Capsule Radius, Z is unused
+	   Box         - X, Y, and Z are the Box's dimensions
+	   Cone        - X is Cone Radius, Y is Cone Angle, Z is Cone Falloff Angle
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance)
 	FVector AttenuationShapeExtents;
 
 	/* The distance back from the sound's origin to begin the cone when using the cone attenuation shape. */
-	//UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0"))
-	//float ConeOffset;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0"))
+	float ConeOffset;
 
-	/* The volume level back from the sound's origin to begin the cone when using the cone attenuation shape. */
+	/* The volume level back from the sound's origin to begin the cone when using the Atom cone attenuation shape. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0", clampMax = "1"))
 	float ConeOutsideLevel;
 
@@ -308,12 +357,16 @@ public: // Distance
 	float FalloffDistance;
 
 	/* An optional attenuation radius (sphere) that extends from the cone origin. */
-	//UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0"))
-	//float ConeSphereRadius;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0"))
+	float ConeSphereRadius;
 
 	/* The distance over which volume attenuation occurs for the optional sphere shape. */
-	//UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0"))
-	//float ConeSphereFalloffDistance;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance, meta = (ClampMin = "0"))
+	float ConeSphereFalloffDistance;
+
+	/* The custom volume attenuation curve to use. Value clamped at 1.0. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AttenuationDistance)
+	FRuntimeFloatCurve CustomAttenuationCurve;
 
 public: // Spatialization
 
@@ -499,30 +552,46 @@ public: // Plugins
 
 public:
 
-	FAtomAttenuationSettings();	
-	bool operator==(const FAtomAttenuationSettings& Other) const;
-#if WITH_EDITORONLY_DATA
-	void PostSerialize(const FArchive& Ar);
-#endif
+	CRI_API FAtomAttenuationSettings();
+	CRI_API bool operator==(const FAtomAttenuationSettings& Other) const;
+	CRI_API void PostSerialize(const FArchive& Ar);
 
-	float GetMinDimension() const;
-	float GetMaxDimension() const;
-	float GetMaxFalloffDistance() const;
-	float GetConeAnglesAndOutsideLevel(float& InnerAngle, float& OuterAngle) const;
+	CRI_API bool CanUseAtomAttenuation() const;
+
+	CRI_API float GetMinDimension() const;
+	CRI_API float GetMaxDimension() const;
+	CRI_API float GetMaxFalloffDistance() const;
+	CRI_API float GetConeAnglesAndOutsideLevel(float& InnerAngle, float& OuterAngle) const;
+
+	CRI_API float Evaluate(const FTransform& Origin, FVector Location, float DistanceScale = 1.f) const;
+
+	CRI_API float AttenuationEval(float Distance, float Falloff, float DistanceScale = 1.f) const;
+	CRI_API float AttenuationEvalBox(const FTransform& Origin, FVector Location, float DistanceScale = 1.f) const;
+	CRI_API float AttenuationEvalCapsule(const FTransform& Origin, FVector Location, float DistanceScale = 1.f) const;
+	CRI_API float AttenuationEvalCone(const FTransform& Origin, FVector Location, float DistanceScale = 1.f) const;
 
 	struct AttenuationShapeDetails
 	{
 		FVector Extents;
 		float Falloff;
-		//float ConeOffset;
+		float ConeOffset;
 		float ConeSphereRadius;
 		float ConeSphereFalloff;
 	};
 
-	void CollectAttenuationShapesForVisualization(TMultiMap<EAtomAttenuationShape, AttenuationShapeDetails>& ShapeDetailsMap) const;
-	float GetFocusPriorityScale(const struct FAtomGlobalFocusSettings& FocusSettings, float FocusFactor) const;
-	float GetFocusAttenuation(const struct FAtomGlobalFocusSettings& FocusSettings, float FocusFactor) const;
-	float GetFocusDistanceScale(const struct FAtomGlobalFocusSettings& FocusSettings, float FocusFactor) const;
+	CRI_API void CollectAttenuationShapesForVisualization(TMultiMap<EAtomAttenuationShape, AttenuationShapeDetails>& ShapeDetailsMap) const;
+	CRI_API float GetFocusPriorityScale(const struct FAtomGlobalFocusSettings& FocusSettings, float FocusFactor) const;
+	CRI_API float GetFocusAttenuation(const struct FAtomGlobalFocusSettings& FocusSettings, float FocusFactor) const;
+	CRI_API float GetFocusDistanceScale(const struct FAtomGlobalFocusSettings& FocusSettings, float FocusFactor) const;
+};
+
+template<>
+struct TStructOpsTypeTraits<FAtomAttenuationSettings> : public TStructOpsTypeTraitsBase2<FAtomAttenuationSettings>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 /**
@@ -536,7 +605,7 @@ class UAtomAttenuation
 
 public:
 
-	UAtomAttenuation(const FObjectInitializer& ObjectInitializer);
+	CRI_API UAtomAttenuation(const FObjectInitializer& ObjectInitializer);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Attenuation, meta = (CustomizeProperty, EditCondition = "bIsEditable"))
 	FAtomAttenuationSettings Attenuation;
@@ -550,3 +619,5 @@ public:
 	bool bIsEditable = true;
 #endif
 };
+
+#undef CRI_API

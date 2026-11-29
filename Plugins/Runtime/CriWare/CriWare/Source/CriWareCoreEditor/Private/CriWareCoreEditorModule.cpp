@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -15,6 +15,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 #include "AssetToolsModule.h"
 #include "IAssetTypeActions.h"
 #include "ISettingsModule.h"
@@ -85,6 +86,7 @@
 #include "ThumbnailRendering/AtomSoundBaseThumbnailRenderer.h"
 #include "ThumbnailRendering/AtomSoundProxyThumbnailRenderer.h"
 #include "AtomSoundBaseRenderer.h"
+#include "AtomSoundReferencer.h"
 #include "Widgets/SAtomStatusBar.h"
 #include "Widgets/SAtomStatisticsDialog.h"
 #include "Widgets/SAtomResourceUsageDialog.h"
@@ -117,7 +119,11 @@ class FCriWareCoreEditorModule
 
 		AtomStyleSet = MakeShareable(new FAtomEditorStyle); // register in ctor
 
-		DelegateHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+		DelegateHandle = FCoreDelegates::FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+#else
+		DelegateHandle = FCoreDelegates::FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+#endif
 		{
 			RegisterCustomizations();
 			RegisterComponentVisualizers();
@@ -127,6 +133,7 @@ class FCriWareCoreEditorModule
 			RegisterSettings();
 			RegisterBlueprintGraph();
 			RegisterEditorDelegates();
+			RegisterUObjectDelegates();
 
 			if (GEditor && !IsRunningCommandlet())
 			{
@@ -144,7 +151,11 @@ class FCriWareCoreEditorModule
 	{
 		if (UObjectInitialized())
 		{
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+			FCoreDelegates::GetOnPostEngineInit().Remove(DelegateHandle);
+#else
 			FCoreDelegates::OnPostEngineInit.Remove(DelegateHandle);
+#endif
 
 			UnregisterAudioLinkModule();
 			UnregisterCurveEditorViews();
@@ -155,6 +166,7 @@ class FCriWareCoreEditorModule
 				UnregisterMenus();
 			}
 
+			UnregisterUObjectDelegates();
 			UnregisterEditorDelegates();
 			UnregisterBlueprintGraph();
 			UnregisterSettings();
@@ -720,6 +732,35 @@ private:
 				(*It)->ResumePIE();
 			}
 		}*/
+	}
+
+protected:
+
+	/** Register UObject delegates. */
+	void RegisterUObjectDelegates()
+	{
+		FCoreUObjectDelegates::OnObjectPreSave.AddRaw(this, &FCriWareCoreEditorModule::OnObjectPreSave);
+	}
+
+	/** Unregister UObject delegates. */
+	void UnregisterUObjectDelegates()
+	{
+		FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
+	}
+
+private:
+	//~ UObject Delegates
+
+	void OnObjectPreSave(UObject* Object, FObjectPreSaveContext SaveContext)
+	{
+		// only save - no cook no shipping
+		if (SaveContext.IsCooking() || SaveContext.GetTargetPlatform() != nullptr)
+		{
+			return;
+		}
+
+		// Reference all Atom sounds in the object, to let the UE reference viewer able to find them.
+		Atom::ReferenceAllSounds(Object);
 	}
 
 private:

@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Mixer/Quartz/AtomMixerClockManager.h"
 
 #include "Misc/ScopeLock.h"
@@ -431,7 +431,7 @@ namespace Atom
 		// This function should only be called on the Audio Render Thread
 		if (AtomRuntime)
 		{
-			check(AtomRuntime->IsAudioRenderingThread());
+			//check(AtomRuntime->IsAudioRenderingThread());
 		}
 
 		FScopeLock Lock(&ActiveClockCritSec);

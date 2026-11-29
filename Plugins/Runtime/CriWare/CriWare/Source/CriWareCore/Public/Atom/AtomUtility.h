@@ -1,9 +1,10 @@
-﻿#pragma once
+#pragma once
 
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "HAL/PlatformMath.h"
 #include "Math/UnrealMathUtility.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 // todo move to criware defines ?
 #define ATOM_BUFFER_ALIGNMENT 16

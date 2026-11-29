@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Containers/Map.h"
@@ -15,7 +15,7 @@ namespace Atom::Insights
 	{
 	public:
 		FModulationMatrixDashboardViewFactory();
-		virtual ~FModulationMatrixDashboardViewFactory() = default;
+		virtual ~FModulationMatrixDashboardViewFactory();
 
 		virtual FName GetName() const override;
 		virtual FText GetDisplayName() const override;
@@ -26,11 +26,16 @@ namespace Atom::Insights
 
 		virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
 
+		virtual TSharedPtr<SWidget> OnConstructContextMenu() override;
+		virtual FReply OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const override;
+
 	private:
 		virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
 
 		void CreateDefaultColumnData();
 		void RegisterDelegates();
+
+		void BindCommands();
 
 		TSharedRef<SWidget> MakeModulatingSourceTypeFilterWidget();
 
@@ -62,5 +67,7 @@ namespace Atom::Insights
 		using FComboboxSelectionItem = TPair<EModulatingSourceComboboxSelection, FText>;
 		TArray<TSharedPtr<FComboboxSelectionItem>> ModulatingSourceTypes;
 		TSharedPtr<FComboboxSelectionItem> SelectedModulatingSourceType;
+
+		TSharedPtr<FUICommandList> CommandList;
 	};
 } // namespace

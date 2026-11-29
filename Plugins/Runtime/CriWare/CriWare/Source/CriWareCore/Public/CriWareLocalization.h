@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -13,6 +13,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 #if !defined(CRIWARE_ENABLE_LOCALIZATION)
 #define CRIWARE_ENABLE_LOCALIZATION 1

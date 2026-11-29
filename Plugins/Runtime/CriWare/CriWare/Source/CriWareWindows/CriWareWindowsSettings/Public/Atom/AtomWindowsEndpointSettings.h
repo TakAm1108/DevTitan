@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
 *
 * CRI Middleware SDK
 *
@@ -21,6 +21,12 @@
 #include "Atom/Atom.h"
 #include "Extensions/IAtomEndpoint.h"
 
+#if WITH_EDITOR
+#include "Atom/AtomBus.h"
+#include "Atom/AtomRuntime.h"
+#include "Atom/AtomRuntimeManager.h"
+#endif
+
 #include "AtomWindowsEndpointSettings.generated.h"
 
 UENUM()
@@ -35,8 +41,8 @@ enum class EAtomWindowsHardwareDevices : uint8
 class FAtomWindowsEndpointSettings : public IAtomEndpointSettingsProxy
 {
 public:
-	bool bOverrideHardwareDevice = false;
-	EAtomWindowsHardwareDevices HardwareDeviceOverrides = EAtomWindowsHardwareDevices::HardwareDevice1;
+	FName AudioDeviceOverrides;
+	bool bOverrideAudioDevice = false;
 	bool bSendToVibrationOutput = false;
 };
 
@@ -52,13 +58,13 @@ public:
 	{
 	}
 
-	/** Wheter to override the hardware device mapping set in project properties for Atom Windows. */
+	/** Wheter to override the audio device mapping set in project properties for Atom Windows. */
 	UPROPERTY(EditAnyWhere, Category = "Atom|SoundRenderer", meta = (InlineEditConditionToggle))
-	bool bOverrideHardwareDevice = false;
+	bool bOverrideAudioDevice = false;
 
-	/** The hardware device to override mapping set in project properties for Atom Windows. */
-	UPROPERTY(EditAnyWhere, Category = "Atom|SoundRenderer", meta = (EditCondition = "bOverrideHardwareDevice"))
-	EAtomWindowsHardwareDevices HardwareDeviceOverrides = EAtomWindowsHardwareDevices::HardwareDevice1;
+	/** The Audio device to override mapping set in project properties for Atom Windows. */
+	UPROPERTY(EditAnyWhere, Category = "Atom|SoundRenderer", meta = (EditCondition = "bOverrideAudioDevice"))
+	FName AudioDeviceOverrides = TEXT("Default Device");
 
 	/** Outputs the sound as vibration if supported by device. */
 	UPROPERTY(EditAnyWhere, Category = "Atom|SoundRenderer")
@@ -67,11 +73,45 @@ public:
 	virtual TUniquePtr<IAtomEndpointSettingsProxy> GetProxy() const override
 	{
 		FAtomWindowsEndpointSettings* Settings = new FAtomWindowsEndpointSettings();
-		Settings->bOverrideHardwareDevice = bOverrideHardwareDevice;
-		Settings->HardwareDeviceOverrides = HardwareDeviceOverrides;
+		Settings->bOverrideAudioDevice = bOverrideAudioDevice;
+		Settings->AudioDeviceOverrides = AudioDeviceOverrides;
 		Settings->bSendToVibrationOutput = bSendToVibrationOutput;
 		return TUniquePtr<IAtomEndpointSettingsProxy>(Settings);
 	}
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override
+	{
+		Super::PostEditChangeProperty(PropertyChangedEvent);
+#if PLATFORM_WINDOWS
+		// if any of the properties changed and if settings is currently applyed to a submix,
+		// we try to update the runtime to use the new settings
+		for (TObjectIterator<UAtomBus> It; It; ++It)
+		{
+			if (UAtomBus* Bus = *It)
+			{
+				if (UAtomEndpoint* Endpoint = Cast<UAtomEndpoint>(Bus->Endpoint))
+				{
+					for (UAtomEndpointSettingsBase* EndpointSettings : Endpoint->EndpointSettings)
+					{
+						if (EndpointSettings == this)
+						{
+							if (FAtomRuntimeManager* Manager = FAtomRuntimeManager::Get())
+							{
+								if (FAtomRuntimeHandle Runtime = Manager->GetActiveAtomRuntime(); Runtime.IsValid())
+								{
+									Runtime->SetSubmixEndpoint(Bus);
+								}
+							}
+							break;
+						}
+					}
+				}
+			}
+		}
+#endif
+	}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	virtual bool IsValidForPlatform(const FString& PlatformName) const override
@@ -83,5 +123,21 @@ public:
 	{
 		return TEXT("Atom Endpoint Settings Windows");
 	}
+
+	// Cached device friendly name. 
+	UPROPERTY()
+	FString AudioDeviceDisplayNameOverrides;
+#endif
+
+private:
+
+#if WITH_EDITORONLY_DATA
+	/** Wheter to override the hardware device mapping set in project properties for Atom Windows. */
+	UPROPERTY()
+	bool bOverrideHardwareDevice_DEPRECATED = false;
+
+	/** The Audio device to override mapping set in project properties for Atom Windows. */
+	UPROPERTY()
+	EAtomWindowsHardwareDevices HardwareDeviceOverrides_DEPRECATED = EAtomWindowsHardwareDevices::HardwareDevice1;
 #endif
 };

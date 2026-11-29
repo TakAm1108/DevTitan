@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI Atom
  * Module   : Library User's Header for iOS
- * File     : cri_atom_ios.h
+ * File     : cri_le_atom_ios.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_atom_ios.h
+ *	\file		cri_le_atom_ios.h
  */
 
 /* 多重定義防止					*/
@@ -375,21 +375,21 @@ void CRIAPI criAtom_StopSound_IOS(void);
  */
 void CRIAPI criAtom_RecoverSound_IOS(void);
 
- /*JP
-  * \brief サウンドの初期化に成功したか否か
-  * \ingroup ATOMLIB_IOS
-  * \par 説明:
-  * サウンドライブラリの初期化に成功したか否かを返す関数です。<br>
-  * iOSでは、アプリがバックグラウンドにある状態でサウンドライブラリの初期化を行った場合に
-  * 内部的にAudioSessionの初期化等に失敗している場合があります。<br>
-  * 本関数で初期化が失敗していることを確認した場合は、アプリがフォアグラウンドにある状態で
-  * 再度ライブラリの初期化を行うか、 ::criAtom_RecoverSound_IOS を用いて
-  * サウンドの復旧を行う必要があります。<br>
-  * <br>
-  * 本関数は下位レイヤ向けのAPIです。<br>
-  * AtomExレイヤの機能を利用する際には、本関数の代わりに
-  * ::criAtomEx_IsInitializationSucceeded_IOS 関数をご利用ください。
-  */
+/*JP
+ * \brief サウンドの初期化に成功したか否か
+ * \ingroup ATOMLIB_IOS
+ * \par 説明:
+ * サウンドライブラリの初期化に成功したか否かを返す関数です。<br>
+ * iOSでは、アプリがバックグラウンドにある状態でサウンドライブラリの初期化を行った場合に
+ * 内部的にAudioSessionの初期化等に失敗している場合があります。<br>
+ * 本関数で初期化が失敗していることを確認した場合は、アプリがフォアグラウンドにある状態で
+ * 再度ライブラリの初期化を行うか、 ::criAtom_RecoverSound_IOS を用いて
+ * サウンドの復旧を行う必要があります。<br>
+ * <br>
+ * 本関数は下位レイヤ向けのAPIです。<br>
+ * AtomExレイヤの機能を利用する際には、本関数の代わりに
+ * ::criAtomEx_IsInitializationSucceeded_IOS 関数をご利用ください。
+ */
 CriBool CRIAPI criAtom_IsInitializationSucceeded_IOS(void);
 
 /*JP
@@ -506,7 +506,6 @@ CriSint32 CRIAPI criAtomEx_CalculateWorkSize_IOS(const CriAtomExConfig_IOS *conf
  * 	- ::criAtomEx_Initialize
  * 	- ::criAtomExAsr_Initialize
  * 	- ::criAtomExHcaMx_Initialize
- * 	.
  * 本関数を実行する場合、上記関数を実行しないでください。<br>
  * <br>
  * 本関数を実行後、必ず対になる ::criAtomEx_Finalize_IOS 関数を実行してください。<br>
@@ -527,7 +526,6 @@ void CRIAPI criAtomEx_Initialize_IOS(
  * 	- ::criAtomEx_Finalize
  * 	- ::criAtomExAsr_Finalize
  * 	- ::criAtomExHcaMx_Finalize
- * 	.
  * 本関数を実行する場合、上記関数を実行しないでください。<br>
  * <br>
  * ::criAtomEx_Initialize_IOS 関数実行前に本関数を実行することはできません。<br>

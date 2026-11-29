@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Containers/Array.h"
@@ -6,14 +6,17 @@
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 class FQuartzTickableObject;
 
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 5
 namespace Audio
 {
 	template <typename T>
 	class TQuartzShareableCommandQueue;
 }
+#endif
 
 namespace Atom
 {

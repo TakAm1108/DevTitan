@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -6,6 +6,7 @@
 #include "Atom.h"
 #include "Modulation/AtomModulationDestination.h"
 #include "Extensions/IAtomEndpoint.h"
+#include "Extensions/IAtomSoundfieldFormat.h"
 
 #include "AtomRack.generated.h"
 
@@ -14,7 +15,6 @@ class UEdGraph;
 class UAtomDspBusSetting;
 class UAtomBus;
 class FAtomRuntime;
-class FAtomRackSubmixListener;
 
 /**
  * Called when a new AtomRack level meter measured value is generated on the given Atom runtime id (different for multiple PIE). Array is an level value for each channel.
@@ -330,19 +330,19 @@ public:
 	float ServerFrequency;
 
 	// AtomConfig to use with this rack
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AssetRegistrySearchable, BlueprintSetter = SetAtomConfig, Category = "Buses")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AssetRegistrySearchable, BlueprintSetter = SetAtomConfig, Category = "Atom Rack")
 	TObjectPtr<const UAtomConfig> AtomConfig;
 
 	// The name of the DSP bus setting in use
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, BlueprintGetter = GetDspBusSettingName, BlueprintSetter = SetDspBusSettingName, Category = "Buses")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, BlueprintGetter = GetDspBusSettingName, BlueprintSetter = SetDspBusSettingName, Category = "Atom Rack")
 	FString DspBusSettingName;
 
 	// Attached Dsp Bus Settings
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetDspBusSetting, AssetRegistrySearchable, Category = "Buses")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetDspBusSetting, AssetRegistrySearchable, Category = "Atom Rack")
 	TObjectPtr<const UAtomDspBusSetting> DspBusSetting;
 
 	// Initial snapshot. Will use this snapshot at initialisation of the rack.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintGetter = GetSnapshot, BlueprintSetter = SetSnapshot, Category = "Snapshot", meta = (DisplayName = "Snapshot"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintGetter = GetSnapshot, BlueprintSetter = SetSnapshot, Category = "Atom Rack", meta = (DisplayName = "Snapshot"))
 	FString SnapshotName;
 
 	// Buses used in this rack.
@@ -350,36 +350,44 @@ public:
 	TArray<TObjectPtr<UAtomBus>> Buses;
 
 	/** Change the Atom config to use with this rack. */
-	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Buses")
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Atom|Buses")
 	void SetAtomConfig(const UAtomConfig* InAtomConfig);
 	/** Change the currently applied DspBusSetting by the name. */
-	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Buses")
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Atom|Buses")
 	void SetDspBusSettingName(const FString& InDspBusSettingName);
 	/** Get the name of currently applied DspBusSetting. */
-	UFUNCTION(BlueprintCallable, BlueprintGetter, Category = "Buses")
+	UFUNCTION(BlueprintCallable, BlueprintGetter, Category = "Atom|Buses")
 	const FString& GetDspBusSettingName() const;
 
 	/** Setup a DSP bus settings and udpate buses. Buses with name that does not exist anymore in settings are wiped out. */
-	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Buses")
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Atom|Buses")
 	void SetDspBusSetting(const UAtomDspBusSetting* InDspBusSetting) { SetDspBusSetting(InDspBusSetting, false); }
 	
 	/** Setup a DSP bus settings. If bResetBuses is true, buse are wiped out and reset otherwise buses with name that does not exist anymore in settings are wiped out. */
 	void SetDspBusSetting(const UAtomDspBusSetting* InDspBusSetting, bool bResetBuses);
 
 	/** Setup a snapshot to this rack and apply it without fading. */
-	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Snapshot")
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Atom|Snapshot")
 	void SetSnapshot(const FString& InSnapshot) { SetSnapshot(InSnapshot, 0.0f); }
 	
 	/** Setup a snapshot to this rack and apply it with fade time in seconds. */
 	void SetSnapshot(const FString& InSnapshot, float FadeTime);
 
 	/** Setup a snapshot to this rack and apply it with fade time in seconds. */
-	UFUNCTION(BlueprintCallable, Category = "Snapshot", meta = (DisplayName = "SetSnapshot"))
+	UFUNCTION(BlueprintCallable, Category = "Atom|Snapshot", meta = (DisplayName = "SetSnapshot"))
 	void BP_SetSnapshot(const FString& InSnapshot, float FadeTime) { SetSnapshot(InSnapshot, FadeTime); }
 	
 	/** Get the currently applied snapshot to this rack. */
-	UFUNCTION(BlueprintCallable, BlueprintGetter, Category = "Snapshot")
+	UFUNCTION(BlueprintCallable, BlueprintGetter, Category = "Atom|Snapshot")
 	const FString& GetSnapshot() const;
+
+	/** Set the value of an AISAC Control. */
+	UFUNCTION(BlueprintCallable, Category = "Atom|AISAC")
+	void SetAisacControlValue(const FAtomAisacControl& AisacControl, float Value);
+
+	/** Get the value of a givemn AISAC control. */
+	UFUNCTION(BlueprintCallable, Category = "Atom|AISAC")
+	float GetAisacControlValue(const FAtomAisacControl& AisacControl) const;
 
 	//static FSoundSpectrumAnalyzerSettings GetSpectrumAnalyzerSettings(EFFTSize FFTSize, EFFTPeakInterpolationMethod InterpolationMethod, EFFTWindowType WindowType, float HopSize, EAudioSpectrumType SpectrumType);
 
@@ -391,18 +399,13 @@ protected:
 	// Sync buses from DspSetting
 	void ResetBuses(bool bApplyToAtom = true);
 	// Updates buses from DspSetting (don't change values of existing buses)
-	void UpdateBuses();
+	void UpdateBuses(bool bApplyToAtom = true);
 	// Sync buses values from runtime values
 	void SyncBusesFromRuntime();   // -> GetBusSettings()
 	// Sync runtime buses from rack buses values
 	void SyncBusesToRuntime() const;  // -> ApplyBusesSettings()
 	// Apply Snapshot to runtime
 	bool ApplySnapshot(float FadeSeconds);
-
-	void ProcessAudio(FAtomRuntime* AtomRuntime);
-	void StartSendToUnrealSubmix(FAtomRuntime* AtomRuntime);
-	void StopSendToUnrealSubmix();
-	TSharedPtr<FAtomRackSubmixListener, ESPMode::ThreadSafe> SubmixListener;
 
 	virtual void PostLoad() override;
 	virtual void PostInitProperties() override;
@@ -429,7 +432,7 @@ private:
 /**
  * Sound Rack class meant for use with soundfield formats, such as Ambisonics.
  */
-UCLASS(Config = CriWare, HideCategories = Object, EditInlineNew, BlueprintType, Meta = (DisplayName = "Sound Rack Soundfield"))
+UCLASS(Config = CriWare, HideCategories = Object, EditInlineNew, BlueprintType, Meta = (DisplayName = "Sound Rack Soundfield"), PrioritizeCategories = ("Soundfield", "Sound Renderer"))
 class CRIWARECORE_API UAtomSoundfieldRack
 	: public UAtomRackWithParentBase
 {
@@ -448,12 +451,12 @@ public:
 	//FName SoundfieldEncodingFormat;
 
 	/** Type of the soundrenderer endpoint to apply to child racks. */
-	UPROPERTY(EditAnywhere, AssetRegistrySearchable, Category = "Sound Renderer", Meta = (Tooltip = ""))
+	UPROPERTY(EditAnywhere, AssetRegistrySearchable, Category = Soundfield, Meta = (Tooltip = ""))
 	EAtomSoundfieldRendererType SoundfieldRendererType;
 
 	/** Which encoding settings to use the sound field. */
-	//UPROPERTY(EditAnywhere, Category = Soundfield)
-	//TObjectPtr<UAtomSoundfieldEncodingSettingsBase> EncodingSettings;
+	UPROPERTY(VisibleAnywhere, Category = Soundfield, Instanced, meta = (ShowOnlyInnerProperties))
+	TObjectPtr<UAtomSoundfieldEncodingSettingsBase> EncodingSettings;
 
 	/** Soundfield effect chain to use for the sound field. */
 	//UPROPERTY(EditAnywhere, Category = Soundfield)
@@ -462,8 +465,8 @@ public:
 	// Traverses parent submixes until we find a submix that doesn't inherit its soundfield format.
 	EAtomSoundfieldRendererType GetRackType() const;
 
-	//UPROPERTY()
-	//TSubclassOf<UAtomSoundfieldEncodingSettingsBase> EncodingSettingsClass;
+	UPROPERTY()
+	TSubclassOf<UAtomSoundfieldEncodingSettingsBase> EncodingSettingsClass;
 
 	// Traverses parent submixes until we find a submix that specifies encoding settings.
 	//const UAtomSoundfieldEncodingSettingsBase* GetEncodingSettings() const;

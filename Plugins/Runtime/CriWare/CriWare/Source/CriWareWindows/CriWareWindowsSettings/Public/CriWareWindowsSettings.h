@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
 *
 * CRI Middleware SDK
 *
@@ -133,19 +133,6 @@ public:
 		DisplayName = "Global Voices Overrides"))
 	FAtomVoicesSettings VoicesOverrides;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(config)
-	FCriWareStandardVoicesSettings StandardVoicesOverrides_DEPRECATED;
-
-	UPROPERTY(config)
-	FCriWareHcaMxVoicesSettings HcaMxVoicesOverrides_DEPRECATED;
-#endif
-
-	/** */
-	UPROPERTY(config, EditAnyWhere, Category = "Atom" , meta = (
-		DisplayName = "WASAPI Settings"))
-	FCriWareWASAPISettings WASAPISettings;
-
 	/** Enable to override Asr Rack Configurations from common settings. */
 	//UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
 	//	DisplayName = "Override MasterRack",
@@ -154,33 +141,14 @@ public:
 
 	UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
 		ArraySizeEnum = "EAtomSoundRendererType",
-		GetOptions = GetHardwareDeviceOptions,
 		DisplayName = "Endpoint Mappings"))
 	FName EndpointMappings[(int32)EAtomSoundRendererType::Num];
 
-	/** Hardware device 1 mapping. */
-	UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
-		DisplayName = "Hardware Device 1",
-		Tooltip = "Audio Device used as 'Hardware 1' endpoint."))
-	FName Hardware1;
-
-	/** Hardware device 2 mapping. */
-	UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
-		DisplayName = "Hardware Device 2",
-		Tooltip = "Audio Device used as 'Hardware 2' endpoint."))
-	FName Hardware2;
-
-	/** Hardware device 3 mapping. */
-	UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
-		DisplayName = "Hardware Device 3",
-		Tooltip = "Audio Device used as 'Hardware 3' endpoint."))
-	FName Hardware3;
-
-	/** Hardware device 4 mapping. */
-	UPROPERTY(config, EditAnyWhere, Category = "Atom|Sound Renderer", meta = (
-		DisplayName = "Hardware Device 4",
-		Tooltip = "Audio Device used as 'Hardware 4' endpoint."))
-	FName Hardware4;
+#if WITH_EDITORONLY_DATA
+	// Cached device friendly name. This is only used for display in editor and is not used at runtime.
+	UPROPERTY(config, VisibleAnywhere, Category = "Atom|Sound Renderer", meta = (Hidden))
+	FString EndpointDisplayNameMappings[(int32)EAtomSoundRendererType::Num];
+#endif
 
 	/** Windows platform Cook Overrides. */
 	UPROPERTY(config, EditAnyWhere, Category = "Atom|Cook Overrides", meta = (	
@@ -196,6 +164,32 @@ public:
 
 private:
 
-	UFUNCTION()
-	TArray<FString> GetHardwareDeviceOptions() const;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Config)
+	int32 SettingsVersion = -1;
+#endif
+
+	// Deprecated Properties
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(config)
+	FCriWareStandardVoicesSettings StandardVoicesOverrides_DEPRECATED;
+
+	UPROPERTY(config)
+	FCriWareHcaMxVoicesSettings HcaMxVoicesOverrides_DEPRECATED;
+
+	UPROPERTY(config)
+	FCriWareWASAPISettings WASAPISettings_DEPRECATED;
+
+	UPROPERTY(config)
+	FName Hardware1_DEPRECATED;
+
+	UPROPERTY(config)
+	FName Hardware2_DEPRECATED;
+
+	UPROPERTY(config)
+	FName Hardware3_DEPRECATED;
+
+	UPROPERTY(config)
+	FName Hardware4_DEPRECATED;
+#endif
 };

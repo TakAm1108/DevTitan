@@ -1,10 +1,22 @@
-﻿
+
 using UnrealBuildTool;
 
 public class CriWareAtomInsightsEditor : ModuleRules
 {
 	public CriWareAtomInsightsEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bool bIsDefaultVersion = (Target.Version.MajorVersion == 5 && Target.Version.MinorVersion >= 7);
+
+		// Engine build, everything is linked
+		if (!bIsDefaultVersion && Target.ProjectFile == null)
+		{
+			// This stops UBT from gathering any source files for this module
+			Type = ModuleType.External;
+			PublicIncludePaths.Clear();
+			PrivateIncludePaths.Clear();
+			return;
+		}
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
 		PublicDependencyModuleNames.AddRange
@@ -21,22 +33,23 @@ public class CriWareAtomInsightsEditor : ModuleRules
 			new string[]
 			{
 				"CriWare",
-				"CriWareCoreEditor",
 				"CriWareAtomInsights",
 				"CriWareAtomWidgets",
+				"CriWareAtomWidgetsCore",
 				"CoreUObject",
 				"DeveloperSettings",
 				"Engine",
 				"InputCore",
 				"OutputLog",
+				"PropertyEditor",
 				"SignalProcessing",
 				"Slate",
 				"SlateCore",
-				"ToolMenus",
+				"TraceAnalysis",
+				"TraceLog",
 				"UnrealEd",
 				"WorkspaceMenuStructure",
 				"Projects",
-				"TraceAnalysis",
 				"AudioWidgets",
 			}
 		);

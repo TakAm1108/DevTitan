@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Mixer/AtomMixerSourceVoice.h"
 
 #include "Atom/Mixer/AtomMixer.h"

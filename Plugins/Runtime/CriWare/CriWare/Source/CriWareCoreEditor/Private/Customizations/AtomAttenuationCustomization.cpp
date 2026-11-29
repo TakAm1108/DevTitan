@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -210,106 +210,207 @@ void FAtomAttenuationSettingsCustomization::CustomizeChildren(TSharedRef<IProper
 
 	LayoutBuilder.AddPropertyToCategory(DistanceAlgorithmHandle)
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
+		.EditCondition(GetIsDistanceAlgorithmEditable(), nullptr);
+
+	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FBaseAttenuationSettings, CustomAttenuationCurve)))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsCustomCurveSelected))
 		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
-	/*DbAttenuationAtMaxHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, dBAttenuationAtMax));
+	DbAttenuationAtMaxHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, dBAttenuationAtMax));
 	LayoutBuilder.AddPropertyToCategory(DbAttenuationAtMaxHandle)
 		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsNaturalSoundSelected))
-		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);*/
+		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
-	/*LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, FalloffMode)))
+	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, FalloffMode)))
 		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsNaturalSoundSelected))
-		.EditCondition(GetIsFalloffModeEnabledAttribute(), nullptr);*/
+		.EditCondition(GetIsFalloffModeEnabledAttribute(), nullptr);
 
 	LayoutBuilder.AddPropertyToCategory(AttenuationShapeHandle)
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
+	AttenuationShapeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(this, [this]()
+	{
+		if (IsAtomAttenuationShapeSelected())
+		{
+			DistanceAlgorithmHandle->SetValue((uint8)EAtomAttenuationDistanceModel::Logarithmic);
+		}
+	}));
+
+	// box or cuboid extents
+	LayoutBuilder.AddPropertyToCategory(AttenuationExtentsHandle)
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsBoxExtentsVisible))
+		.DisplayName(LOCTEXT("BoxExtentsLabel", "Extents"))
+		.ToolTip(LOCTEXT("BoxExtents", "The dimensions of the of the box."))
+		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
+
 	// Get the attenuation category directly here otherwise our category is going to be incorrect for the following custom rows (e.g. "Vector" vs "Attenuation")
 	IDetailCategoryBuilder& AttenuationCategory = LayoutBuilder.EditCategory("AttenuationDistance");
 
+	// Sphere or Atom Sphere radius
 	const FText RadiusLabel(LOCTEXT("RadiusLabel", "Inner Radius"));
-
 	AttenuationCategory.AddCustomRow(RadiusLabel)
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(RadiusLabel)
-			.ToolTipText(LOCTEXT("RadiusToolTip", "The radius that defines when sound attenuation begins (or when a custom attenuation curve begins). Sounds played at a distance less than this will not be attenuated."))
-			.Font(StructCustomizationUtils.GetRegularFont())
-			.IsEnabled(GetIsAttenuationEnabledAttribute())
+				.Text(RadiusLabel)
+				.ToolTipText(LOCTEXT("RadiusToolTip", "The radius that defines when sound attenuation begins (or when a custom attenuation curve begins). Sounds played at a distance less than this will not be attenuated."))
+				.Font(StructCustomizationUtils.GetRegularFont())
+				.IsEnabled(GetIsAttenuationEnabledAttribute())
 		]
 		.ValueContent()
 		[
 			ExtentXHandle->CreatePropertyValueWidget()
 		]
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsSphereSelected))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsSphereRadiusVisible))
 		.IsEnabled(GetIsAttenuationEnabledAttribute());
+
+	TSharedPtr<IPropertyHandle> InnerRadiusHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeOffset));
+	const FText BoxRadiusLabel(LOCTEXT("BoxRadiusLabel", "Box Radius"));
+	AttenuationCategory.AddCustomRow(BoxRadiusLabel)
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Text(BoxRadiusLabel)
+				.ToolTipText(LOCTEXT("BoxRadiusToolTip", "The added radius to the box extents. Sounds played at a distance less than this with extents will not be attenuated."))
+				.Font(StructCustomizationUtils.GetRegularFont())
+				.IsEnabled(GetIsAttenuationEnabledAttribute())
+		]
+		.ValueContent()
+		[
+			InnerRadiusHandle->CreatePropertyValueWidget()
+		]
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsCuboidVisible))
+		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
 	AttenuationCategory.AddCustomRow(LOCTEXT("ConeRadiusLabel", "Cone Radius"))
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("ConeRadiusLabel", "Cone Radius"))
-			.ToolTipText(LOCTEXT("ConeRadiusToolTip", "The attenuation cone's radius."))
-			.Font(StructCustomizationUtils.GetRegularFont())
+				.Text(LOCTEXT("ConeRadiusLabel", "Cone Radius"))
+				.ToolTipText(LOCTEXT("ConeRadiusToolTip", "The attenuation cone's radius."))
+				.Font(StructCustomizationUtils.GetRegularFont())
 		]
 		.ValueContent()
 		[
 			ExtentXHandle->CreatePropertyValueWidget()
 		]
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeSelected))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeAnglesVisible))
 		.IsEnabled(GetIsAttenuationEnabledAttribute());
 
 	AttenuationCategory.AddCustomRow(LOCTEXT("ConeAngleLabel", "Cone Angle"))
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("ConeAngleLabel", "Cone Angle"))
-			.ToolTipText(LOCTEXT("ConeAngleToolTip", "The angle of the inner edge of the attenuation cone's falloff. Inside this angle sounds will be at full volume."))
-			.Font(StructCustomizationUtils.GetRegularFont())
+				.Text(LOCTEXT("ConeAngleLabel", "Cone Angle"))
+				.ToolTipText(LOCTEXT("ConeAngleToolTip", "The angle of the inner edge of the attenuation cone's falloff. Inside this angle sounds will be at full volume."))
+				.Font(StructCustomizationUtils.GetRegularFont())
 		]
 		.ValueContent()
 		[
 			ExtentYHandle->CreatePropertyValueWidget()
 		]
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeSelected))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeAnglesVisible))
 		.IsEnabled(GetIsAttenuationEnabledAttribute());
 
 	AttenuationCategory.AddCustomRow(LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle"))
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle"))
-			.ToolTipText(LOCTEXT("ConeFalloffAngleToolTip", "The angle of the outer edge of the attenuation cone's falloff. Outside this angle sounds will be inaudible."))
-			.Font(StructCustomizationUtils.GetRegularFont())
+				.Text(LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle"))
+				.ToolTipText(LOCTEXT("ConeFalloffAngleToolTip", "The angle of the outer edge of the attenuation cone's falloff. Outside this angle sounds will be inaudible."))
+				.Font(StructCustomizationUtils.GetRegularFont())
 		]
 		.ValueContent()
 		[
 			ExtentZHandle->CreatePropertyValueWidget()
 		]
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeSelected))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeAnglesVisible))
+		.IsEnabled(GetIsAttenuationEnabledAttribute());
+
+	// remap properties for cuboid cone
+	TSharedPtr<IPropertyHandle> CuboidConeAngleHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeSphereRadius));
+	TSharedPtr<IPropertyHandle> CuboidConeFalloffAngleHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeSphereFalloffDistance));
+
+	AttenuationCategory.AddCustomRow(LOCTEXT("ConeAngleLabel", "Cone Angle"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("ConeAngleLabel", "Cone Angle"))
+				.ToolTipText(LOCTEXT("ConeAngleToolTip", "The angle of the inner edge of the attenuation cone's falloff. Inside this angle sounds will be at full volume."))
+				.Font(StructCustomizationUtils.GetRegularFont())
+		]
+		.ValueContent()
+		[
+			CuboidConeAngleHandle->CreatePropertyValueWidget()
+		]
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsCuboidVisible))
+		.IsEnabled(GetIsAttenuationEnabledAttribute());
+
+	AttenuationCategory.AddCustomRow(LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle"))
+				.ToolTipText(LOCTEXT("ConeFalloffAngleToolTip", "The angle of the outer edge of the attenuation cone's falloff. Outside this angle sounds will be inaudible."))
+				.Font(StructCustomizationUtils.GetRegularFont())
+		]
+		.ValueContent()
+		[
+			CuboidConeFalloffAngleHandle->CreatePropertyValueWidget()
+		]
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsCuboidVisible))
 		.IsEnabled(GetIsAttenuationEnabledAttribute());
 
 	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeOutsideLevel)))
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeSelected))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeLevelVisible))
 		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
-	/*LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeOffset)))
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeSelected))
-		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);*/
+	AttenuationCategory.AddCustomRow(LOCTEXT("CapsuleHalfHeightLabel", "Capsule Half Height"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("CapsuleHalfHeightLabel", "Capsule Half Height"))
+				.ToolTipText(LOCTEXT("CapsuleHalfHeightToolTip", "The attenuation capsule's half height."))
+				.Font(StructCustomizationUtils.GetRegularFont())
+		]
+		.ValueContent()
+		[
+			ExtentXHandle->CreatePropertyValueWidget()
+		]
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsCapsuleVisible))
+		.IsEnabled(GetIsAttenuationEnabledAttribute());
+
+	AttenuationCategory.AddCustomRow(LOCTEXT("CapsuleRadiusLabel", "Capsule Radius"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("CapsuleRadiusLabel", "Capsule Radius"))
+				.ToolTipText(LOCTEXT("CapsuleRadiusToolTip", "The attenuation capsule's radius."))
+				.Font(StructCustomizationUtils.GetRegularFont())
+		]
+		.ValueContent()
+		[
+			ExtentYHandle->CreatePropertyValueWidget()
+		]
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsCapsuleVisible))
+		.IsEnabled(GetIsAttenuationEnabledAttribute());
+
+	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeOffset)))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeVisible))
+		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
 	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, FalloffDistance)))
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
-	/*LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeSphereRadius)))
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeSelected))
+	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeSphereRadius)))
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeVisible))
 		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
 	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FAtomAttenuationSettings, ConeSphereFalloffDistance)))
-		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeSelected))
-		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);*/
+		.Visibility(TAttribute<EVisibility>(this, &FAtomAttenuationSettingsCustomization::IsConeVisible))
+		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
 	LayoutBuilder.AddPropertyToCategory(bIsSpatializedHandle)
 		.Visibility(IsAttenuationOverriddenVisibleAttribute());
@@ -759,6 +860,36 @@ TAttribute<bool> FAtomAttenuationSettingsCustomization::GetIsBusSendAttenuationE
 	return TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda(Lambda));
 }
 
+TAttribute<bool> FAtomAttenuationSettingsCustomization::GetIsDistanceAlgorithmEditable() const
+{
+	TWeakPtr<IPropertyHandle> bOverrideAttenuationPropertyWeakPtr = bOverrideAttenuationHandle;
+	TWeakPtr<IPropertyHandle> bIsAttenuatedPropertyWeakPtr = bIsAttenuatedHandle;
+	TWeakPtr<IPropertyHandle> AttenuationShapePropertyWeakPtr = AttenuationShapeHandle;
+
+	auto Lambda = [bOverrideAttenuationPropertyWeakPtr, bIsAttenuatedPropertyWeakPtr, AttenuationShapePropertyWeakPtr]()
+		{
+			TSharedPtr<IPropertyHandle> bOverrideAttenuationPropertyWeakHandle = bOverrideAttenuationPropertyWeakPtr.Pin();
+			TSharedPtr<IPropertyHandle> bIsAttenuatedPropertyWeakHandle = bIsAttenuatedPropertyWeakPtr.Pin();
+			TSharedPtr<IPropertyHandle> AttenuationShapeHandle = AttenuationShapePropertyWeakPtr.Pin();
+
+			uint8 AttenuationShapeValue;
+			AttenuationShapeHandle->GetValue(AttenuationShapeValue);
+
+			const EAtomAttenuationShape AttenuationShape = (EAtomAttenuationShape)AttenuationShapeValue;
+			const bool bIsAtomShape = 
+				AttenuationShape == EAtomAttenuationShape::AtomSphere || 
+				AttenuationShape == EAtomAttenuationShape::AtomCone || 
+				AttenuationShape == EAtomAttenuationShape::AtomCuboid;
+
+			bool Value = AtomAttenuationSettingsUtils::GetValue(bOverrideAttenuationPropertyWeakHandle);
+			Value &= AtomAttenuationSettingsUtils::GetValue(bIsAttenuatedPropertyWeakHandle);
+			Value &= !bIsAtomShape;
+			return Value;
+		};
+
+	return TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda(Lambda));
+}
+
 /*EVisibility FAtomAttenuationSettingsCustomization::IsCustomReverbSendCurveSelected() const
 {
 	if (!AtomAttenuationSettingsUtils::GetValue(bOverrideAttenuationHandle))
@@ -789,7 +920,8 @@ TAttribute<bool> FAtomAttenuationSettingsCustomization::GetIsBusSendAttenuationE
 	return (SendMethodType == EReverbSendMethod::Manual ? EVisibility::Visible : EVisibility::Hidden);
 }*/
 
-EVisibility FAtomAttenuationSettingsCustomization::IsConeSelected() const
+
+EVisibility FAtomAttenuationSettingsCustomization::IsShapeSelected(TArrayView<const EAtomAttenuationShape> Shapes) const
 {
 	if (!AtomAttenuationSettingsUtils::GetValue(bOverrideAttenuationHandle))
 	{
@@ -801,22 +933,92 @@ EVisibility FAtomAttenuationSettingsCustomization::IsConeSelected() const
 
 	const EAtomAttenuationShape AttenuationShape = (EAtomAttenuationShape)AttenuationShapeValue;
 
-	return (AttenuationShape == EAtomAttenuationShape::Cone ? EVisibility::Visible : EVisibility::Hidden);
+	return (Shapes.Contains(AttenuationShape) ? EVisibility::Visible : EVisibility::Hidden);
 }
 
-EVisibility FAtomAttenuationSettingsCustomization::IsSphereSelected() const
+// Shpere, AtomSphere
+EVisibility FAtomAttenuationSettingsCustomization::IsSphereRadiusVisible() const
+{
+	return IsShapeSelected({ EAtomAttenuationShape::Sphere, EAtomAttenuationShape::AtomSphere });
+}
+
+// Box, AtomCuboid
+EVisibility FAtomAttenuationSettingsCustomization::IsBoxExtentsVisible() const
+{
+	return IsShapeSelected({ EAtomAttenuationShape::Box, EAtomAttenuationShape::AtomCuboid });
+}
+
+// Cone, AtomCone
+EVisibility FAtomAttenuationSettingsCustomization::IsConeAnglesVisible() const
+{
+	return IsShapeSelected({ EAtomAttenuationShape::Cone, EAtomAttenuationShape::AtomCone });
+}
+
+// AtomCone
+EVisibility FAtomAttenuationSettingsCustomization::IsConeLevelVisible() const
+{
+	return IsShapeSelected({ EAtomAttenuationShape::AtomCone, EAtomAttenuationShape::AtomCuboid });
+}
+
+// AtomCuboid
+EVisibility FAtomAttenuationSettingsCustomization::IsCuboidVisible() const
+{ 
+	return IsShapeSelected({ EAtomAttenuationShape::AtomCuboid });
+}
+
+// Capsule, AtomCapsule
+EVisibility FAtomAttenuationSettingsCustomization::IsCapsuleVisible() const
+{
+	return IsShapeSelected({ EAtomAttenuationShape::Capsule, EAtomAttenuationShape::AtomCapsule });
+}
+
+// Cone
+EVisibility FAtomAttenuationSettingsCustomization::IsConeVisible() const
+{ 
+	return IsShapeSelected({ EAtomAttenuationShape::Cone });
+}
+
+bool FAtomAttenuationSettingsCustomization::IsAtomAttenuationShapeSelected() const
+{
+	uint8 AttenuationShapeValue;
+	AttenuationShapeHandle->GetValue(AttenuationShapeValue);
+
+	const EAtomAttenuationShape AttenuationShape = (EAtomAttenuationShape)AttenuationShapeValue;
+	return AttenuationShape == EAtomAttenuationShape::AtomSphere
+		|| AttenuationShape == EAtomAttenuationShape::AtomCone
+		|| AttenuationShape == EAtomAttenuationShape::AtomCuboid;
+}
+
+EVisibility FAtomAttenuationSettingsCustomization::IsNaturalSoundSelected() const
 {
 	if (!AtomAttenuationSettingsUtils::GetValue(bOverrideAttenuationHandle))
 	{
 		return EVisibility::Hidden;
 	}
 
-	uint8 AttenuationShapeValue;
-	AttenuationShapeHandle->GetValue(AttenuationShapeValue);
+	uint8 DistanceAlgorithmValue;
+	DistanceAlgorithmHandle->GetValue(DistanceAlgorithmValue);
 
-	const EAtomAttenuationShape AttenuationShape = (EAtomAttenuationShape)AttenuationShapeValue;
+	const EAtomAttenuationDistanceModel DistanceAlgorithm = (EAtomAttenuationDistanceModel)DistanceAlgorithmValue;
+	const bool bIsAtomShape = IsAtomAttenuationShapeSelected();
 
-	return (AttenuationShape == EAtomAttenuationShape::Sphere ? EVisibility::Visible : EVisibility::Hidden);
+	return (DistanceAlgorithm == EAtomAttenuationDistanceModel::NaturalSound && !bIsAtomShape) ? EVisibility::Visible : EVisibility::Hidden;
+}
+
+EVisibility FAtomAttenuationSettingsCustomization::IsCustomCurveSelected() const
+{
+	if (!AtomAttenuationSettingsUtils::GetValue(bOverrideAttenuationHandle))
+	{
+		return EVisibility::Hidden;
+	}
+
+	uint8 DistanceAlgorithmValue;
+	DistanceAlgorithmHandle->GetValue(DistanceAlgorithmValue);
+
+	const EAtomAttenuationDistanceModel DistanceAlgorithm = (EAtomAttenuationDistanceModel)DistanceAlgorithmValue;
+	const bool bIsAtomShape = IsAtomAttenuationShapeSelected();
+
+	return (DistanceAlgorithm == EAtomAttenuationDistanceModel::Custom && !bIsAtomShape) ? EVisibility::Visible : EVisibility::Hidden;
 }
 
 EVisibility FAtomAttenuationSettingsCustomization::IsCustomAirAbsorptionCurveSelected() const

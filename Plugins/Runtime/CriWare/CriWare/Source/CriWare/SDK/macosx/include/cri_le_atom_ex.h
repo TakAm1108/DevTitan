@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI Atom
  * Module   : AtomEx.
- * File     : cri_atom_ex.h
+ * File     : cri_le_atom_ex.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_atom_ex.h
+ *	\file		cri_le_atom_ex.h
  */
 
 /* 多重定義防止					*/
@@ -33,10 +33,10 @@
 /* バージョン情報 */
 /* Version Number */
 #define CRIATOMEX_VER_NAME		"CRI AtomEx"
-#define CRIATOMEX_VER_NUM		"2.30.5"
+#define CRIATOMEX_VER_NUM		"2.31.14"
 #define CRIATOMEX_VER_MAJOR		(2)
-#define CRIATOMEX_VER_MINOR		(30)
-#define CRIATOMEX_VER_PATCH		(5)
+#define CRIATOMEX_VER_MINOR		(31)
+#define CRIATOMEX_VER_PATCH		(14)
 #define CRIATOMEX_VER_RELEASE	(0)
 #define CRIATOMEX_VER_REVISION	(0)
 #define CRIATOMEX_VER_OPTION
@@ -356,6 +356,7 @@
 	(p_config)->coordinate_system = CRIATOMEX_COORDINATE_SYSTEM_LEFT_HANDED;\
 	(p_config)->enable_auto_matching_in_pan_type_auto = CRI_FALSE;\
 	(p_config)->enable_category_override_by_ex_player = CRI_FALSE;\
+	(p_config)->disable_aicac_graph_curve_type = CRI_FALSE;\
 	(p_config)->sequence_prepare_ratio = 1.5;\
 	(p_config)->rng_if = NULL;\
 	(p_config)->fs_config = NULL;\
@@ -1799,6 +1800,17 @@ typedef struct CriAtomExConfigTag {
 	CriBool enable_category_override_by_ex_player;
 
 	/*JP
+		\brief AISACグラフおよびオートメーションにおけるカーブタイプの無効化
+		\par 説明:
+		AISACグラフおよびオートメーションにおいて、フェードのカーブタイプを変更する機能を無効化します。
+		\par 備考：
+		CRI Atom Ver.2.20.05以上 Ver.2.31.173未満のライブラリには、AISACグラフおよびオートメーションにおいて、
+		フェードのカーブタイプを誤ってすべて直線とみなして動作する不具合が存在しました。
+		CRI Atom Ver.2.20.05以上 Ver.2.31.173未満の挙動に戻す必要がある場合は本フラグにCRI_TRUEを設定してください。
+	*/
+	CriBool disable_aicac_graph_curve_type;
+
+	/*JP
 		\brief シーケンス先読み割合の指定
 		\par 説明:
 		シーケンサーが1サーバー処理で読み込む量の割合を指定します。
@@ -2416,6 +2428,40 @@ typedef enum CriAtomExCurveTypeTag {
 	/* enum size is 4bytes */
 	CRIATOMEX_CURVE_TYPE_ENUM_SIZE_IS_4BYTES = 0x7FFFFFFF
 } CriAtomExCurveType;
+
+/*JP
+ * \brief 3D音源再生位置更新タイプ
+ * \ingroup ATOMEXLIB_GLOBAL
+ * \par 説明:
+ * 3Dポジショニング再生中に3D音源の位置が更新された場合の再生位置の振る舞いを設定するためのデータ型です。<br>
+ * ::criAtomExPlayer_Set3dSourcePlaybackPositionUpdateType 関数で利用します。<br>
+ * \par 備考:
+ * 本パラメータは波形データの再生開始時に適用されます。波形データの再生途中に変更された場合は反映されません。<br>
+ * \sa criAtomExPlayer_Set3dSourcePlaybackPositionUpdateType
+ */
+typedef enum CriAtomEx3dSourcePlaybackPositionUpdateTypeTag {
+	/*JP
+	 * \brief デフォルト値
+	 * \par 説明:
+	 * 再生位置更新タイプを設定しません。
+	 * ツール側で設定した値が適用されます。
+	 */
+	CRIATOMEX_3D_SOURCE_PLAYBACK_POSITION_UPDATE_TYPE_DEFAULT = -1,
+	/*JP
+	 * \brief 音源位置に追従
+	 * \par 説明:
+	 * 再生位置が3D音源の位置更新を反映します。
+	 */
+	CRIATOMEX_3D_SOURCE_PLAYBACK_POSITION_UPDATE_TYPE_FOLLOW = 0,
+	/*JP
+	 * \brief 再生時に固定
+	 * \par 説明:
+	 * 再生位置を再生開始時の3D音源位置に固定します。
+	 */
+	CRIATOMEX_3D_SOURCE_PLAYBACK_POSITION_UPDATE_TYPE_FIXED = 1,
+	/* enum size is 4bytes */
+	CRIATOMEX_3D_SOURCE_PLAYBACK_POSITION_UPDATE_TYPE_ENUM_SIZE_IS_4BYTES = 0x7FFFFFFF
+} CriAtomEx3dSourcePlaybackPositionUpdateType;
 
 /*==========================================================================
  *      CRI AtomEx Debug API
@@ -4950,6 +4996,53 @@ typedef void (CRIAPI *CriAtomEx3dSourceRandomPositionCalculationCbFunc)(
  */
 typedef void (CRIAPI *CriAtomEx3dSourceRandomPositionResultCbFunc)(
 	void *obj, const CriAtomEx3dSourceRandomPositionResultInfoDetail *result_info);
+
+/*JP
+ * \brief 3D音源の直方体形状パラメーター構造体
+ * \ingroup ATOMEXLIB_3D
+ * \par 説明:
+ * 本構造体は、3D音源に対して直方体形状を設定する際の
+ * 各辺（幅・高さ・奥行き）の長さを指定するためのパラメーターです。<br>
+ * ::criAtomEx3dSource_SetCuboidExtent 関数に渡して使用します。<br>
+ * \par 備考:
+ * すべての辺の長さが 0.0f の場合、直方体形状は無効化され、3D音源は点音源として扱われます。<br>
+ * \attention
+ * 各パラメーターには 0.0f 以上の数値を指定してください。<br>
+ * 将来的にメンバが増える可能性があるため、使用前に必ず構造体をゼロクリアしてください。<br>
+ * （構造体のメンバに不定値が入らないようご注意ください。）
+ * \sa criAtomEx3dSource_SetCuboidExtent
+ */
+typedef struct CriAtomEx3dSourceCuboidExtentTag {
+	CriFloat32 width;			/*JP< 横幅 */
+	CriFloat32 height;			/*JP< 高さ */
+	CriFloat32 depth;			/*JP< 奥行き */
+} CriAtomEx3dSourceCuboidExtent;
+
+/*JP
+ * \brief 3D音源リストの音量調整方式
+ * \ingroup ATOMEXLIB_3D
+ * \par 説明:
+ * 3D音源リストを用いてマルチポジショニング再生を行う際の音量調整タイプの定義です。<br>
+ * \sa criAtomEx3dSourceList_SetVolumeAdjustmentType
+ */
+typedef enum CriAtomEx3dSourceListVolumeAdjustmentTypeTag {
+	/*JP
+	 * \brief 設定無し
+	 * \par 説明:
+	 * 音量調整を行いません。
+	 */
+	CRIATOMEX3DSOURCELIST_VOLUME_ADJUSTMENT_TYPE_NONE = 0,
+
+	/*JP
+	 * \brief 最大音量音源基準
+	 * \par 説明:
+	 * 音源リスト内で最も音量の大きい音源が単独で再生されたときの音量を基準に、そのリストに含まれる音源の再生音量を減少させます。
+	 */
+	CRIATOMEX3DSOURCELIST_VOLUME_ADJUSTMENT_TYPE_LOUDEST_SOURCE_BASELINE,
+
+	/* enum size is 4bytes */
+	CRIATOMEX3DSOURCELIST_VOLUME_ADJUSTMENT_TYPE_ENUM_SIZE_IS_4BYTES = 0x7FFFFFFF
+} CriAtomEx3dSourceListVolumeAdjustmentType;
 
 /*==========================================================================
  *      CRI AtomEx DSP API
@@ -7725,56 +7818,30 @@ CriAtomExOutputPortHn CRIAPI criAtomExAcf_GetOutputPortHnByName(const CriChar8* 
  *      CRI AtomEx ACB API
  *=========================================================================*/
 /*JP
- * \brief オンメモリACBデータのロード
+ * \brief オンメモリACBデータのロードに必要なワーク領域サイズの計算
  * \ingroup ATOMEXLIB_ACB
  * \param[in]	acb_data		ACBデータアドレス
  * \param[in]	acb_data_size	ACBデータサイズ
  * \param[in]	awb_binder		AWBファイルを含むバインダーのハンドル
  * \param[in]	awb_path		AWBファイルのパス
- * \param[in]	work			ワーク領域
- * \param[in]	work_size		ワーク領域サイズ
- * \return		CriAtomExAcbHn	ACBハンドル
+ * \return		CriSint32		ワーク領域サイズ
+ * \retval		0以上			正常に処理が完了
+ * \retval		-1				エラーが発生
  * \par 説明:
- * ACBデータをロードし、キュー再生に必要な情報を取り込みます。<br>
- * ACBデータのロードに必要なワーク領域のサイズは、
- * ::criAtomExAcb_CalculateWorkSizeForLoadAcbData 関数で計算します。<br>
+ * ::criAtomExAcb_LoadAcbData 関数の実行に必要なワーク領域サイズを計算します。
+ * ::criAtomEx_SetUserAllocator マクロによるアロケーター登録を行わずに
+ * ::criAtomExAcb_LoadAcbData 関数でAWBデータをロードする際には、
+ * 本関数が返すサイズ分のメモリをワーク領域として渡す必要があります。<br>
  * <br>
- * 第3引数の awb_binder 、および第4引数の awb_path には、ストリーム再生用
- * のAWBファイルを指定します。<br>
- * （オンメモリ再生のみのACBデータをロードする場合、 awb_binder および
- * awb_path にセットした値は無視されます。）<br>
- * <br>
- * ACBデータをロードすると、ACBデータにアクセスするためのACBハンドル
- * （ ::CriAtomExAcbHn ）が返されます。<br>
- * AtomExプレーヤーに対し、 ::criAtomExPlayer_SetCueId 関数でACBハンドル、および再生する
- * キューのIDをセットすることで、ACBデータ内のキューを再生することが可能です。<br>
- * <br>
- * ACBファイルのロードに成功すると、本関数は戻り値として ACB ハンドルを返します。<br>
- * リードエラー等によりACBファイルのロードに失敗した場合、本関数は戻り値として
- * CRI_NULL を返します。<br>
- * \par 備考:
- * ::criAtomEx_SetUserAllocator マクロを使用してアロケーターを登録済みの場合、
- * 本関数にワーク領域を指定する必要はありません。<br>
- * （ work に NULL 、 work_size に 0 を指定することで、登録済みのアロケーター
- * から必要なワーク領域サイズ分のメモリが動的に確保されます。）
- * <br>
- * 本関数は即時復帰関数です。<br>
- * ACBファイルを事前にメモリにロードしてから本関数を実行することで、
- * ACBハンドル作成時に処理がブロックされるのを回避可能です。
- * <br>
+ * ワーク領域サイズの計算に失敗すると、本関数は -1 を返します。<br>
+ * ワーク領域サイズの計算に失敗した理由については、エラーコールバックのメッセージで確認可能です。<br>
+ * \par 備考：
  * データがCPKにパックされていない場合、引数binderにはNULLを指定してください。<br>
  * \attention
- * 本関数にてセットしたデータ領域やワーク領域のメモリ内容はACBハンドル破棄時
- * までアプリケーション中で保持し続ける必要があります。<br>
- * （セット済みのワーク領域に値を書き込んだり、メモリ解放したりしてはいけません。）<br>
- * また、データ領域の一部はワークとして使用されます。<br>
- * <br>
- * ACBデータにはワーク領域も含まれています。<br>
- * そのため、1つのACBデータ領域を複数回同時にロードすることはできません。<br>
- * （作成されたACBハンドルを複数のAtomExプレーヤーで共有することは可能です。）<br>
- * <br>
- * 本関数を実行する前に、ライブラリを初期化しておく必要があります。<br>
- * \sa criAtomExAcb_CalculateWorkSizeForLoadAcbData, CriAtomExAcbHn, criAtomExPlayer_SetCueId
+ * ワーク領域のサイズはライブラリ初期化時（ ::criAtomEx_Initialize 関数実行時）
+ * に指定したパラメーターによって変化します。<br>
+ * そのため、本関数を実行する前に、ライブラリを初期化しておく必要があります。<br>
+ * \sa criAtomExAcb_LoadAcbData
  */
 CriSint32 CRIAPI criAtomExAcb_CalculateWorkSizeForLoadAcbData(
 	void *acb_data, CriSint32 acb_data_size,
@@ -7850,14 +7917,6 @@ CriSint32 CRIAPI criAtomExAcb_CalculateWorkSizeForLoadAcbDataById(
  * そのため、1つのACBデータ領域を複数回同時にロードすることはできません。<br>
  * （作成されたACBハンドルを複数のAtomExプレーヤーで共有することは可能です。）<br>
  * <br>
- * ACBハンドルは内部的にバインダー（ CriFsBinderHn ）を確保します。<br>
- * ACBファイルをロードする場合、ACBハンドル数分のバインダーが確保できる設定で
- * Atomライブラリ（またはCRI File Systemライブラリ）を初期化する必要があります。<br>
- * <br>
- * ACBハンドルは内部的にバインダー（ CriFsBinderHn ）を確保します。<br>
- * ACBファイルをロードする場合、ACBハンドル数分のバインダーが確保できる設定で
- * Atomライブラリ（またはCRI File Systemライブラリ）を初期化する必要があります。<br>
- * <br>
  * 本関数を実行する前に、ライブラリを初期化しておく必要があります。<br>
  * \sa criAtomExAcb_CalculateWorkSizeForLoadAcbData, CriAtomExAcbHn, criAtomExPlayer_SetCueId
  */
@@ -7912,11 +7971,12 @@ CriAtomExAcbHn CRIAPI criAtomExAcb_LoadAcbDataById(
  * そのため、本関数を実行する前に、ライブラリを初期化しておく必要があります。<br>
  * <br>
  * 本関数は完了復帰型の関数です。<br>
- * ACBファイルのロードにかかる時間は、プラットフォームによって異なります。<br>
+ * ワーク領域サイズを計算する過程でファイルにアクセスするため、
+ * 処理の完了にかかる時間は、プラットフォームによって異なります。<br>
  * ゲームループ等の画面更新が必要なタイミングで本関数を実行するとミリ秒単位で
  * 処理がブロックされ、フレーム落ちが発生する恐れがあります。<br>
- * ACBファイルのロードは、シーンの切り替わり等、負荷変動を許容できる
- * タイミングで行うようお願いいたします。<br>
+ * 本関数の呼び出しはシーンの切り替わり等、
+ * 負荷変動を許容できるタイミングで行うようお願いいたします。<br>
  * \sa criAtomExAcb_LoadAcbFile
  */
 CriSint32 CRIAPI criAtomExAcb_CalculateWorkSizeForLoadAcbFile(
@@ -9165,6 +9225,76 @@ CriBool CRIAPI criAtomExAcb_IsAttachedAwbFile(
 	CriAtomExAcbHn acb_hn,
 	const CriChar8* awb_name);
 
+/*JP
+ * \brief ACBファイルとAWBファイルの一致確認に必要なワーク領域サイズの計算
+ * \ingroup ATOMEXLIB_ACB
+ * \param[in]	acb_binder	ACBファイルを含むバインダーのハンドル
+ * \param[in]	acb_path	ACBファイルのパス
+ * \param[in]	awb_binder	AWBファイルを含むバインダーのハンドル
+ * \param[in]	awb_path	AWBファイルのパス
+ * \param[in]	buffer_size	バッファサイズ
+ * \return		CriSint32	ワーク領域サイズ
+ * \retval		0以上		正常に処理が完了
+ * \retval		-1			エラーが発生
+ * \par 説明:
+ * ::criAtomExAcb_IsCompatibleAwb 関数の実行に必要なワーク領域サイズを計算します。
+ * ::criAtomEx_SetUserAllocator マクロによるアロケーター登録を行わずにACBファイルとAWBファイルの一致確認を行うには、
+ * ::criAtomExAcb_IsCompatibleAwb 関数に本関数が返すサイズ分のメモリをワーク領域として渡す必要があります。<br>
+ * <br>
+ * ワーク領域サイズの計算に失敗すると、本関数は -1 を返します。<br>
+ * ワーク領域サイズの計算に失敗した理由については、エラーコールバックのメッセージで確認可能です。<br>
+ * \par 備考：
+ * ファイルがバインドされていない場合、acb_binderやawb_binderにはNULLを指定してください。<br>
+ * \attention
+ * ワーク領域のサイズはライブラリ初期化時（ ::criAtomEx_Initialize 関数実行時）に指定したパラメーターによって変化します。<br>
+ * そのため、本関数を実行する前に、ライブラリを初期化しておく必要があります。<br>
+ * \sa criAtomExAcb_IsCompatibleAwb
+ */
+CriSint32 CRIAPI criAtomExAcb_CalculateWorkSizeForVerifyAwbFile(
+	CriFsBinderHn acb_binder, const CriChar8 *acb_path,
+	CriFsBinderHn awb_binder, const CriChar8 *awb_path,
+	CriSint32 buffer_size);
+
+/*JP
+ * \brief ACBファイルとAWBファイルの一致確認
+ * \ingroup ATOMEXLIB_ACB
+ * \param[in]	acb_binder	ACBファイルを含むバインダーのハンドル
+ * \param[in]	acb_path	ACBファイルのパス
+ * \param[in]	awb_binder	AWBファイルを含むバインダーのハンドル
+ * \param[in]	awb_path	AWBファイルのパス
+ * \param[in]	buffer_size	バッファサイズ
+ * \param[in]	work		ワーク領域
+ * \param[in]	work_size	ワーク領域サイズ
+ * \param[out]	slot_index	スロット番号
+ * \return		CriBool		ACBファイルとAWBファイルの組み合わせが一致しているかどうか
+ * \retval		CRI_TRUE	一致する
+ * \retval		CRI_FALSE	一致しない
+ * \par 説明:
+ * ACBファイルとAWBファイルの組み合わせが正しいかどうかを判定します。<br>
+ * ACBファイルとAWBファイルの組み合わせが正しい場合、本関数は CRI_TRUE を返します。<br>
+ * 第7引数（slot_index）を指定している場合、
+ * AWBファイルをアタッチするスロットの番号が合わせて出力されます。
+ * <br>
+ * 本関数が CRI_FALSE を返した場合、以下のいずれかに該当しています。
+ * - ACBファイルとAWBファイルの組み合わせが正しくない
+ * - 検証中に何らかのエラーが発生した
+ * 後者に該当した場合にはその理由がエラーコールバックで通知されます。<br>
+ * \par 備考：
+ * ファイルがバインドされていない場合、acb_binderやawb_binderにはNULLを指定してください。<br>
+ * \attention
+ * 本関数を実行する前に、ライブラリを初期化しておく必要があります。<br>
+ * <br>
+ * 本関数はデバッグ用です。本関数を実行すると秒単位で処理がブロックされます。<br>
+ * 本関数の処理にかかる時間はバッファサイズによって変動します。<br>
+ * （AWBデータを逐次バッファにロードしてハッシュ値を計算します。）<br>
+ * そのため、バッファサイズが小さすぎる場合は処理時間が極端に長くなる恐れがあります。
+ * \sa criAtomExAcb_CalculateWorkSizeForVerifyAwbFile
+ */
+CriBool CRIAPI criAtomExAcb_IsCompatibleAwb(
+	CriFsBinderHn acb_binder, const CriChar8 *acb_path,
+	CriFsBinderHn awb_binder, const CriChar8 *awb_path,
+	CriSint32 buffer_size, void *work, CriSint32 work_size, CriUint16 *slot_index);
+
 
 /*==========================================================================
  *      CRI AtomEx Voice Pool API
@@ -9389,10 +9519,10 @@ CriSint32 CRIAPI criAtomExVoicePool_CalculateWorkSizeForAdxVoicePool(
  * 関数の説明をご参照ください。）<br>
  * \attention
  * 本関数を実行する前に、ライブラリを初期化しておく必要があります。<br>
+ * <br>
  * 本関数にワーク領域をセットした場合、セットした領域のメモリをボイスプール破棄時
  * までアプリケーション中で保持し続ける必要があります。<br>
  * （セット済みのワーク領域に値を書き込んだり、メモリ解放したりしてはいけません。）<br>
- * <br>
  * <br>
  * 引数 config の情報は、関数内でのみ参照されます。<br>
  * 関数を抜けた後は参照されませんので、関数実行後に config の領域を解放しても
@@ -9759,16 +9889,6 @@ CriSint32 CRIAPI criAtomExVoicePool_CalculateWorkSizeForWaveVoicePool(
  * 引数 config の情報は、関数内でのみ参照されます。<br>
  * 関数を抜けた後は参照されませんので、関数実行後に config の領域を解放しても
  * 問題ありません。
- * <br>
- * ストリーム再生用のボイスプールは、内部的にボイスの数分だけローダー（ CriFsLoaderHn ）
- * を確保します。<br>
- * ストリーム再生用のボイスプールを作成する場合、ボイス数分のローダーが確保できる設定で
- * Atomライブラリ（またはCRI File Systemライブラリ）を初期化する必要があります。<br>
- * <br>
- * ストリーム再生用のボイスプールは、内部的にボイスの数分だけローダー（ CriFsLoaderHn ）
- * を確保します。<br>
- * ストリーム再生用のボイスプールを作成する場合、ボイス数分のローダーが確保できる設定で
- * Atomライブラリ（またはCRI File Systemライブラリ）を初期化する必要があります。<br>
  * <br>
  * 本関数は完了復帰型の関数です。<br>
  * ボイスプールの作成にかかる時間は、プラットフォームによって異なります。<br>
@@ -12156,7 +12276,6 @@ void CRIAPI criAtomExPlayer_SetHcaMxMixerId(CriAtomExPlayerHn player, CriSint32 
  * HCA-MX用にエンコードされた音声データには、本関数の設定が適用されません。<br>
  * HCA-MX用にエンコードされた音声データについて出力先ASRラックIDを設定する場合、
  * ::criAtomExHcaMx_SetAsrRackId 関数を使用して、HCA-MXミキサー自体の出力先ASRラックIDを設定してください。<br>
- * ::criAtomExHcaMx_SetAsrRackId 関数を使用して、HCA-MXミキサー自体の出力先ASRラックIDを設定してください。<br>
  * \sa criAtomExAsr_CreateRack, criAtomExPlayer_SetAsrRackIdArray, criAtomExHcaMx_SetAsrRackId, criAtomExPlayer_ResetParameters
  */
 void CRIAPI criAtomExPlayer_SetAsrRackId(CriAtomExPlayerHn player, CriSint32 rack_id);
@@ -12254,6 +12373,7 @@ void CRIAPI criAtomExPlayer_SetStartTime(
  * 本パラメーターは ::criAtomExPlayer_ResetParameters 関数にてクリアされます。
  * <br>
  * 機種固有の音声フォーマットについても、再生開始位置を指定できない場合があります。<br>
+ * <br>
  * 再生開始位置を指定してシーケンスを再生した場合、指定位置よりも前に配置された
  * 波形データは再生されません。<br>
  * （シーケンス内の個々の波形が途中から再生されることはありません。）<br>
@@ -12319,7 +12439,7 @@ void CRIAPI criAtomExPlayer_SetSyncPlaybackId(
  * \param[in]	playback_ratio	シーケンス再生レシオ
  * \par 説明:
  * AtomExプレーヤーで再生するシーケンスの再生レシオを設定します。<br>
- * 再生レシオの設定範囲は 0.0f ～ 2.0f です。<br>
+ * 再生レシオの設定範囲は 0.0f ～ 4.0f です。<br>
  * 範囲外の値を設定した場合は、下限値もしくは上限値が設定されます。
  * \par 備考:
  * 本パラメーターは ::criAtomExPlayer_ResetParameters 関数にてクリアされます。
@@ -13745,6 +13865,25 @@ void CRIAPI criAtomExPlayer_Set3dSourceHn(
  */
 void CRIAPI criAtomExPlayer_Set3dSourceListHn(
 	CriAtomExPlayerHn player, CriAtomEx3dSourceListHn source_list);
+
+/*JP
+ * \brief 3D音源再生位置更新タイプの設定
+ * \ingroup ATOMEXLIB_PLAYER
+ * \param[in]	player			AtomExプレーヤーハンドル
+ * \param[in]	type			再生位置更新タイプ
+ * \par 説明:
+ * 3Dポジショニング再生中に3D音源の位置が更新された場合の再生位置の振る舞いを設定します。<br>
+ * 本関数で再生位置更新タイプを設定後、::criAtomExPlayer_Start 関数により再生開始すると、設定された再生位置更新タイプが適用されます。<br>
+ * デフォルト値を設定する場合、ツール側で設定した再生位置の振る舞いが適用されます。<br>
+ * \par 備考:
+ * 本パラメーターは ::criAtomExPlayer_ResetParameters 関数にてクリアされます。<br>
+ * 設定後、::criAtomExPlayer_Update 関数、::criAtomExPlayer_UpdateAll 関数を呼び出しても、
+ * すでに再生開始された波形データには適用されません。<br>
+ * 3D音源ハンドルリストを用いた再生の場合、3D音源再生位置更新タイプは常に「音源位置に追従」となります。<br>
+ * \sa CriAtomEx3dSourceHn, criAtomExPlayer_Set3dSourceHn, criAtomExPlayer_Update, criAtomExPlayer_UpdateAll, criAtomExPlayer_ResetParameters
+ */
+void CRIAPI criAtomExPlayer_Set3dSourcePlaybackPositionUpdateType(
+	CriAtomExPlayerHn player, CriAtomEx3dSourcePlaybackPositionUpdateType type);
 
 /*JP
  * \brief 3Dリスナーハンドルの設定
@@ -16325,8 +16464,9 @@ void CRIAPI criAtomEx3dSource_SetVelocity(CriAtomEx3dSourceHn ex_3d_source, cons
  * 3D音源の向きを設定します。<br>
  * 本関数で設定した向きは、サウンドコーンの向きとして設定されます。<br>
  * サウンドコーンは、音源から音が発生する方向を表し、音の指向性の表現に使用されます。<br>
- * サウンドコーンの向きは、3次元ベクトルで指定します。設定された向きベクトルは、ライブラリ内部で正規化して使用されます。<br>
- * データ側にはサウンドコーンの向きは設定できないため、常に本関数での設定値が使用されます。<br>
+ * また、3D音源の向きは直方体形状機能における回転姿勢にも適用されます。<br>
+ * 3D音源の向きは、3次元ベクトルで指定します。設定された向きベクトルは、ライブラリ内部で正規化して使用されます。<br>
+ * データ側には3D音源の向きは設定できないため、常に本関数での設定値が使用されます。<br>
  * デフォルト値は以下のとおりです。<br>
  * 	- 前方ベクトル：(0.0f, 0.0f, 1.0f)
  * 	- 上方ベクトル：(0.0f, 1.0f, 0.0f)
@@ -16363,10 +16503,7 @@ void CRIAPI criAtomEx3dSource_SetOrientation(CriAtomEx3dSourceHn ex_3d_source, c
  * 	- アウトサイドボリューム：0.0f
  * 	
  * デフォルト値は、::criAtomEx3dSource_ChangeDefaultConeParameter 関数にて変更可能です。<br>
- * データ側に当該パラメーターが設定されている場合に本関数を呼び出すと、以下のように適用されます。
- * 	- インサイドアングル：加算
- * 	- アウトサイドアングル：加算
- * 	- アウトサイドボリューム：乗算
+ * データ側に当該パラメーターが設定されている場合に本関数を呼び出すと、データ側の値を上書き（無視）して適用されます。
  * 	
  * \attention
  * 設定したパラメーターを実際に適用するには、::criAtomEx3dSource_Update 関数を呼び出す必要があります。
@@ -16542,7 +16679,7 @@ void CRIAPI criAtomEx3dSource_ChangeDefaultDopplerFactor(CriFloat32 doppler_fact
  * 0.0fを指定した場合、音声はミュートされます（無音になります）。<br>
  * ライブラリ初期化時のデフォルト値は1.0fです。<br>
  * デフォルト値は、::criAtomEx3dSource_ChangeDefaultVolume 関数にて変更可能です。<br>
- * データ側に当該パラメーターが設定されている場合に本関数を呼び出すと、データ側の値と乗算して適用されます。
+ * データ側に当該パラメーターが設定されている場合に本関数を呼び出すと、データ側の値を上書き（無視）して適用されます。
  * \attention
  * 設定したパラメーターを実際に適用するには、::criAtomEx3dSource_Update 関数を呼び出す必要があります。
  * \sa criAtomEx3dSource_Update, criAtomEx3dSource_ChangeDefaultVolume
@@ -16825,6 +16962,27 @@ void CRIAPI criAtomEx3dSource_SetRandomPositionResultCallback(
 	CriAtomEx3dSourceHn ex_3d_source, CriAtomEx3dSourceRandomPositionResultCbFunc func, void *obj);
 
 /*JP
+ * \brief 3D音源の直方体形状パラメーター設定
+ * \ingroup ATOMEXLIB_3D
+ * \param[in]	ex_3d_source	3D音源ハンドル
+ * \param[in]	cuboid_extent	直方体形状パラメーター
+ * \par 説明:
+ * 指定した3D音源に対し、直方体の音源形状パラメーターを設定します。<br>
+ * 直方体形状の中心は、 ::criAtomEx3dSource_SetPosition 関数で設定された3D音源の位置になります。<br>
+ * また、直方体形状の姿勢は ::criAtomEx3dSource_SetOrientation 関数で設定された3D音源の向きに応じて回転し、
+ * 奥行き方向の辺は前方ベクトル、高さ方向の辺は上方ベクトルと平行になるように配置されます。<br>
+ * <br>
+ * \par 備考:
+ * 指定した直方体形状パラメーターにおいてすべての辺の長さが 0.0f の場合、直方体形状機能が無効化され、3D音源は点音源として扱われます。<br>
+ * cuboid_extent に NULL を指定した場合も同様に、直方体形状機能が無効化され、3D音源は点音源として扱われます。<br>
+ * \attention
+ * 設定したパラメーターを実際に適用するには、::criAtomEx3dSource_Update 関数を呼び出す必要があります。<br>
+ * \sa CriAtomEx3dSourceHn, CriAtomEx3dSourceCuboidExtent, criAtomEx3dSource_SetPosition, criAtomEx3dSource_SetOrientation
+ */
+void CRIAPI criAtomEx3dSource_SetCuboidExtent(
+	CriAtomEx3dSourceHn ex_3d_source, CriAtomEx3dSourceCuboidExtent* cuboid_extent);
+
+/*JP
  * \brief 3D音源ハンドルリストの作成に必要なワーク領域サイズの計算
  * \ingroup ATOMEXLIB_3D
  * \param[in]	config		3D音源ハンドルリスト作成用コンフィグ構造体へのポインタ
@@ -16963,6 +17121,19 @@ void CRIAPI criAtomEx3dSourceList_Remove(
  * \sa criAtomEx3dSourceList_Remove
  */
 void CRIAPI criAtomEx3dSourceList_RemoveAll(CriAtomEx3dSourceListHn ex_3d_source_list);
+
+/*JP
+ * \brief 3D音源ハンドルリストの再生における音量調整方式の設定
+ * \ingroup ATOMEXLIB_3D
+ * \param[in]	ex_3d_source_list		3D音源ハンドルリスト
+ * \param[in]	volume_adjustment_type	音量調整方式
+ * \par 説明:
+ * 3D音源ハンドルリストを用いたマルチポジショニング再生における音量調整方式を設定します。
+ * \par 備考:
+ * 本関数は再生中のAtomExプレーヤーに取り付けられている3D音源ハンドルリストに対しても使用可能です。
+ * \sa CriAtomEx3dSourceListHn, CriAtomEx3dSourceListVolumeAdjustmentType
+ */
+void CRIAPI criAtomEx3dSourceList_SetVolumeAdjustmentType(CriAtomEx3dSourceListHn ex_3d_source_list, CriAtomEx3dSourceListVolumeAdjustmentType volume_adjustment_type);
 
 /*JP
  * \brief 3Dリスナーハンドルの作成に必要なワーク領域サイズの計算
@@ -18374,6 +18545,7 @@ void CRIAPI criAtomExSoundObject_DeleteAllPlayers(CriAtomExSoundObjectHn sound_o
  * 今後のアップデートにて予告なく変更・削除が行われるため、使用はお控え下さい。
  */
 typedef void (CRIAPI *CriAtomExAcbReleasedCbFunc)(void *obj);
+typedef void (CRIAPI *CriAtomEx3dSourceHandleCbFunc)(void *obj, CriAtomEx3dSourceHn source_hn);
 typedef enum CriAtomExResourceTypeTag {
 	CRIATOMEX_INITIAL_RESOURCE = 0,
 	CRIATOMEX_ADDITIONAL_RESOURCE
@@ -18383,6 +18555,7 @@ typedef struct CriAtomExOutputPortInfoTag {
 	CriAtomExOutputPortType type;
 	CriBool is_monaural_mix;
 } CriAtomExOutputPortInfo;
+void* CRIAPI criAtomEx_GetRegisteredAcfData(void);
 void CRIAPI criAtomExAcb_ReleaseAsync(
 	CriAtomExAcbHn acb_hn, CriAtomExAcbReleasedCbFunc func, void *obj);
 void CRIAPI criAtomExAcb_AttachAwbHn(
@@ -18401,6 +18574,14 @@ CriAtomExAcbHn CRIAPI criAtomExAcb_GetCurrentAcb(void);
 CriBool CRIAPI criAtomExAcb_IsParameterPalletAssignedByName(CriAtomExAcbHn acb_hn, const CriChar8 *cue_name);
 void CRIAPI criAtomEx3dSource_SetAttenuationDistanceSetting(CriAtomEx3dSourceHn ex_3d_source, CriBool sw);
 CriBool CRIAPI criAtomEx3dSource_GetAttenuationDistanceSetting(const CriAtomEx3dSourceHn ex_3d_source);
+void CRIAPI criAtomEx3dSource_EnumerateHandles(CriAtomEx3dSourceHandleCbFunc callback, void* obj);
+void CRIAPI criAtomEx3dSource_GetOrientation(CriAtomEx3dSourceHn source, CriAtomExVector* upward, CriAtomExVector* forward);
+void CRIAPI criAtomEx3dSource_GetConeParameter(CriAtomEx3dSourceHn source,
+	CriFloat32 *inside_angle, 
+	CriFloat32 *outside_angle,
+	CriFloat32 *outside_volume);
+void CRIAPI criAtomEx3dSource_GetCuboidExtent(
+	CriAtomEx3dSourceHn ex_3d_source, CriAtomEx3dSourceCuboidExtent* cuboid_extent);
 CriBool CRIAPI criAtomExAcb_IsCompatibleWithAcf(CriAtomExAcbHn acb_hn);
 CriBool CRIAPI criAtomEx3dRegion_IsDestroyable(CriAtomEx3dRegionHn ex_3d_region);
 CriSint32 CRIAPI criAtomEx_CalculateResourceSize(const CriAtomExConfig *in_config);
@@ -18418,12 +18599,17 @@ void CRIAPI criAtomExPlayer_SetAdditionalVoicePoolIdentifier(
 void CRIAPI criAtomExVoicePool_SetAdditionalIdentifier(
 	CriAtomExVoicePoolHn pool, CriAtomExVoicePoolIdentifier identifier);
 CriBool CRIAPI criAtomExVoicePool_GetIdentifier(CriAtomExVoicePoolHn pool, CriUint64* identifier);
+CriSint32 CRIAPI criAtomExVoicePool_GetMaxChannels(CriAtomExVoicePoolHn pool);
+CriSint32 CRIAPI criAtomExVoicePool_GetMaxSamplingRate(CriAtomExVoicePoolHn pool);
 CriBool CRIAPI criAtomExPlayer_GetAsrRackIdArray(CriAtomExPlayerHn player, CriSint32* rack_id_array, CriSint32 num_racks);
 void CRIAPI criAtomExAcf_DoCreateSpatialAsrRack(CriBool do_create);
 const CriChar8* CRIAPI criAtomExAcf_GetReactNameByIndex(CriUint16 index);
 void CRIAPI criAtomExCategory_OverrideCueLimitById(const CriAtomExCategoryId id, CriSint32 num_limit);
 void CRIAPI criAtomExCategory_OverrideCueLimitByName(const CriChar8* name, CriSint32 num_limit);
 void CRIAPI criAtomExAcf_OverrideVoiceLimitForGroup(const CriSint32 group_index, CriSint32 num_limit);
+void CRIAPI criAtomExAsr_SetRenderingPercentage(CriUint32 percentage);
+CriBool CRIAPI criAtomExPlayback_Get3dPosNormalizedDistance(CriAtomExPlaybackId id, CriFloat32* normalized_distance);
+CriBool CRIAPI criAtomExPlayback_Get3dPosNormalizedConeAngle(CriAtomExPlaybackId id, CriFloat32* normalized_cone_angle);
 
 #ifdef __cplusplus
 }

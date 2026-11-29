@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "2.5.1-0+UE5_LE",
+	"VersionName": "2.6.1.1-0+UE5_LE",
 	"FriendlyName": "CriWareAtomWidgets",
 	"Description": "Collection of UMG Widgets to profile sounds in Atom. Also includes real-time widgets to edit Atom effect presets. [Unreal Editor 5.5 and later]",
 	"Category": "CriWare",
@@ -11,10 +11,20 @@
 	"SupportURL": "https://www.criware.jp/",
 	"EnabledByDefault": false,
 	"CanContainContent": true,
-	"IsBetaVersion": true,
+	"IsBetaVersion": false,
 	"IsExperimentalVersion": false,
 	"Installed": false,
+	"SupportedPrograms": [ "UnrealInsights" ],
 	"Modules": [
+		{
+			"Name": "CriWareAtomWidgetsCore",
+			"Type": "RuntimeAndProgram",
+			"LoadingPhase": "PostConfigInit",
+			"ProgramAllowList":
+			[
+				"UnrealInsights"
+			]
+		},
 		{
 			"Name": "CriWareAtomWidgets",
 			"Type": "Runtime",

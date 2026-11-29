@@ -1,4 +1,4 @@
-﻿
+
 #pragma once 
 
 #include "Framework/Docking/TabManager.h"
@@ -10,11 +10,12 @@
 #include "Views/DashboardViewFactory.h"
 #include "AtomInsightsDashboardFactory.h"
 #include "AtomInsightsTraceModule.h"
+#include "AtomInsightsTimingViewExtender.h"
 #include "ICriWareAtomInsightsModule.h"
 
-#if !WITH_EDITOR
-#include "AtomInsightsTimingViewExtender.h"
-#endif // !WITH_EDITOR
+#if WITH_EDITOR
+#include "AtomInsightsDetailsSelectionManager.h"
+#endif // WITH_EDITOR
 
 #if !WITH_EDITOR
 namespace Atom::Insights
@@ -29,6 +30,11 @@ public:
 	FCriWareAtomInsightsModule() = default;
 	virtual ~FCriWareAtomInsightsModule() = default;
 
+	FCriWareAtomInsightsModule(const FCriWareAtomInsightsModule&) = delete;
+	FCriWareAtomInsightsModule& operator=(const FCriWareAtomInsightsModule&) = delete;
+	FCriWareAtomInsightsModule(FCriWareAtomInsightsModule&&) = delete;
+	FCriWareAtomInsightsModule& operator=(FCriWareAtomInsightsModule&&) = delete;
+
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	virtual void RegisterDashboardViewFactory(TSharedRef<Atom::Insights::IDashboardViewFactory> InDashboardFactory) override;
@@ -39,10 +45,18 @@ public:
 	static FCriWareAtomInsightsModule* GetModulePtr();
 	virtual IAtomInsightsTraceModule& GetTraceModule();
 
+	virtual class Atom::Insights::FAtomInsightsCacheManager& GetCacheManager() override;
+
+#if WITH_EDITOR
+	virtual Atom::Insights::FAtomInsightsDetailsSelectionManager& GetDetailsSelectionManager() override;
+#endif // WITH_EDITOR
+
 #if !WITH_EDITOR
-	TSharedPtr<FAtomInsightsComponent> GetAtomInsightsComponent() { return AtomInsightsComponent; };
-	FAtomInsightsTimingViewExtender& GetTimingViewExtender() { return AtomInsightsTimingViewExtender; };
+	TSharedPtr<Atom::Insights::FAtomInsightsComponent> GetAtomInsightsComponent() { return AtomInsightsComponent; };
 #endif // !WITH_EDITOR
+
+	virtual Atom::Insights::FAtomInsightsTimingViewExtender& GetTimingViewExtender() override { return AtomInsightsTimingViewExtender; };
+	const Atom::Insights::FAtomInsightsTimingViewExtender& GetTimingViewExtender() const { return AtomInsightsTimingViewExtender; };
 
 	TSharedRef<Atom::Insights::FDashboardFactory> GetDashboardFactory();
 	const TSharedRef<Atom::Insights::FDashboardFactory> GetDashboardFactory() const;
@@ -52,9 +66,15 @@ public:
 private:
 	TSharedPtr<Atom::Insights::FDashboardFactory> DashboardFactory;
 	TUniquePtr<Atom::Insights::FTraceModule> TraceModule;
+	TUniquePtr<class Atom::Insights::FAtomInsightsCacheManager> CacheManager;
+
+#if WITH_EDITOR
+	Atom::Insights::FAtomInsightsDetailsSelectionManager DetailsSelectionManager;
+#endif // WITH_EDITOR
 
 #if !WITH_EDITOR
-	TSharedPtr<FAtomInsightsComponent> AtomInsightsComponent;
-	FAtomInsightsTimingViewExtender AtomInsightsTimingViewExtender;
+	TSharedPtr<Atom::Insights::FAtomInsightsComponent> AtomInsightsComponent;
 #endif // !WITH_EDITOR
+
+	Atom::Insights::FAtomInsightsTimingViewExtender AtomInsightsTimingViewExtender;
 };

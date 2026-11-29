@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -51,11 +51,16 @@ namespace UE::MovieScene
 		/** The Atom component that was created to play audio. */
 		TWeakObjectPtr<UAtomComponent> AtomComponent;
 
+/*#if WITH_EDITOR
+		// While in editor, we can scrub the audio in the audio component.
+		TObjectPtr<UScrubbedSound> ScrubbedSound;
+#endif*/
+
 		/** Volume multiplier to use this frame. */
-		double VolumeMultiplier;
+		double VolumeMultiplier = 1.0f;
 
 		/** Pitch multiplier to use this frame. */
-		double PitchMultiplier;
+		double PitchMultiplier = 1.0f;
 
 		/**
 		 * Set whenever we ask the Atom component to start playing a sound.
@@ -63,8 +68,16 @@ namespace UE::MovieScene
 		 */
 		TOptional<float> PartialDesyncComputation;
 
+		/** Previous audio time taking into account any time dilation */
+		TOptional<float> LastAudioTime;
+		/** The context time from the previous evaluation pass */
+		TOptional<float> LastContextTime;
+
 		/** Flag to keep track of Atom components evaluated on a given frame. */
 		bool bEvaluatedThisFrame;
+
+		/** Flag to keep track of if the audio component was played in a previous frame. */
+		bool bAtomComponentHasBeenPlayed = false;
 	};
 }
 
@@ -117,6 +130,9 @@ public:
 	 * Reset shared accumulation data required every evaluation frame
 	 */
 	void ResetSharedData();
+
+	// To expose the class to GC //
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 private:
 

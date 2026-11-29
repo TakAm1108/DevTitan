@@ -1,4 +1,4 @@
-﻿
+
 #include "Views/TreeDashboardViewFactory.h"
 
 #include "Algo/Transform.h"
@@ -24,7 +24,9 @@ namespace Atom::Insights
 		Data = InData;
 		Factory = InFactory;
 
-		FSuperRowType::FArguments Args = FSuperRowType::FArguments().Style(&FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("TreeDashboard.TableViewRow"));
+		RenderOpacity = InArgs._RenderOpacity;
+
+		FSuperRowType::FArguments Args = FSuperRowType::FArguments().Style(&FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("AtomInsights.TreeDashboard.TableViewRow"));
 
 		SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>::Construct(Args, InOwnerTable);
 	}
@@ -34,6 +36,14 @@ namespace Atom::Insights
 		return Factory->GenerateWidgetForColumn(StaticCastSharedRef<SRowWidget>(AsShared()), Data->AsShared(), Column);
 	}
 
+	void FTraceTreeDashboardViewFactory::SRowWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSoundDashboardViewFactory::TickRow)
+
+		SetRenderOpacity(RenderOpacity.Get());
+
+		SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	}
 
 	// FTraceTreeDashboardViewFactory
 	FTraceTreeDashboardViewFactory::FTraceTreeDashboardViewFactory()
@@ -47,7 +57,7 @@ namespace Atom::Insights
 
 	FTraceTreeDashboardViewFactory::~FTraceTreeDashboardViewFactory()
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 	}
 
 	TSharedPtr<SWidget> FTraceTreeDashboardViewFactory::GetFilterBarButtonWidget()
@@ -134,10 +144,10 @@ namespace Atom::Insights
 						{
 							OutChildren = InParent->Children;
 
-							if (FilteredEntriesListView.IsValid() && InParent->ShouldInitExpandChildren())
+							if (FilteredEntriesListView.IsValid() && !InParent->HasSetInitExpansion())
 							{
-								FilteredEntriesListView->SetItemExpansion(InParent, true);
-								InParent->ResetShouldInitExpandChildren();
+								FilteredEntriesListView->SetItemExpansion(InParent, ShouldAutoExpand(InParent));
+								InParent->ResetHasSetInitExpansion();
 							}
 						}
 					})
@@ -260,17 +270,13 @@ namespace Atom::Insights
 	void FTraceTreeDashboardViewFactory::RequestSort()
 	{
 		SortTable();
-
-		if (FilteredEntriesListView.IsValid())
-		{
-			FilteredEntriesListView->RequestTreeRefresh();
-		}
+		RefreshFilteredEntriesListView();
 	}
 
 	void FTraceTreeDashboardViewFactory::OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode)
 	{
-		// Disable sorting by the solo/mute columns
-		if (InColumnId == "Solo" || InColumnId == "Mute")
+		// Sorting can be disabled on specified columns
+		if (!IsColumnSortable(InColumnId))
 		{
 			return;
 		}
@@ -289,6 +295,29 @@ namespace Atom::Insights
 		}
 
 		FilteredEntriesListView->SetItemExpansion(Item, bIsItemExpanded);
+	}
+
+	void FTraceTreeDashboardViewFactory::TransformDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, TFunctionRef<bool(IDashboardDataTreeViewEntry&)> FilterPredicate, const int32 DepthToDisplayFrom, const bool bParentPassedFilter /*= true*/)
+	{
+		if (!OriginalEntry.IsValid())
+		{
+			return;
+		}
+
+		const bool bPassesFilter = DepthToDisplayFrom >= 0 ? FilterPredicate(*OriginalEntry) : bParentPassedFilter;
+		const bool bIsAtValidTreeDepth = DepthToDisplayFrom == 0 || OriginalEntry->Children.IsEmpty();
+
+		if (bIsAtValidTreeDepth && bPassesFilter)
+		{
+			DataViewEntries.Add(OriginalEntry);
+		}
+		else
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : OriginalEntry->Children)
+			{
+				TransformDataRecursive(Child, FilterPredicate, DepthToDisplayFrom - 1, bPassesFilter);
+			}
+		}
 	}
 
 	void FTraceTreeDashboardViewFactory::Tick(float InElapsed)

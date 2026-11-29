@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Templates/TypeHash.h"
@@ -110,6 +110,7 @@ namespace Atom
 		void StopWithoutReleaseTime(FAtomPlaybackId PlaybackID);
 		void Stop(FAtomPlaybackId PlaybackID);
 		void UpdateParameters(FAtomPlaybackId PlaybackID);
+		int64 GetTime(FAtomPlaybackId PlaybackID);
 
 		/** Executes event listener and return true if player is still playing some playback. */
 		bool Update();
@@ -161,7 +162,14 @@ namespace Atom
 
 		void AddSpatialization(const FAtomPlaybackInstance& PlaybackInstance);
 		void RemoveSpatialization();
-		void Update3DSource(FCriAtomExSourcePtr& InExSource, const FTransform& InTransform, const FAtomAttenuationSettings* InAttenuationSettings = nullptr, bool bSpatialize = false, bool bForceAttenuate = false);
+		void Update3DSource(FCriAtomExSourcePtr& InExSource, 
+			const FTransform& InTransform, 
+			const FAtomAttenuationSettings* InAttenuationSettings = nullptr, 
+			float AttenuationScale = 1.0f, 
+			bool bSpatialize = false,
+			bool bForceAttenuate = false,
+			bool bForceSpatialize = false);
+		void ApplyMultiPositionAttenuationNormalization(const FAtomPlaybackInstance& PlaybackInstance);
 
 		/** the atom runtime. */
 		FAtomRuntime* AtomRuntime;

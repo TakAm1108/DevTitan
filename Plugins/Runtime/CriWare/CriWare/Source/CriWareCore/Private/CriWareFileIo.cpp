@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -19,15 +19,6 @@
 
 #include "CriWareCorePrivate.h"
 #include "Atom/AtomFileIo.h"
-
-#define CRI_XPT_DISABLE_UNPREFIXED_TYPE
-#if !defined(CRIWARE_UE_LE)	/* <cri_delete_if_LE> */
-#include <cri_xpt.h>
-#include <cri_file_system.h>
-#else	/* </cri_delete_if_LE> */
-#include <cri_le_xpt.h>
-#include <cri_le_file_system.h>
-#endif
 
  //~ File handle
 struct FCriWareFile

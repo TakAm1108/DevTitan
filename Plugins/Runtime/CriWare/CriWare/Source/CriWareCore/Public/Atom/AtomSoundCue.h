@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -122,6 +122,9 @@ public:
 	/** Outter Cone Angle in degres. */
 	UPROPERTY(EditAnywhere, Category = "Attenuation", meta = (ToolTip = "Outter Cone Angle.", ClampMin = "0.0", ClampMax = "360.0"))
 	float ConeOutsideAngle;
+
+	UPROPERTY(EditAnywhere, Category = "Attenuation", meta = (ToolTip = "Cuboid source box extents."))
+	FVector Extents;
 
 	/** Source Radius */
 	UPROPERTY(EditAnywhere, Category = "Attenuation", meta = (ToolTip = "Source Radius.", ClampMin = "0.0"))
@@ -277,7 +280,7 @@ public:
 	/** Overrides the number of channels used by a voice when using dynamically managed voices. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Voice Management", meta = (
 		EditCondition = "bOverrideNumChannels", DisplayName = "Number of Channels",
-		ClampMin = 1, ClampMax = 16, UIMin = 1, UIMax = 16,
+		ClampMin = 1, ClampMax = 64, UIMin = 1, UIMax = 64,
 		Tooltip = "Overrides the number of channels used by a voice when using dynamically managed voices.."))
 	int32 NumChannels = 1;
 

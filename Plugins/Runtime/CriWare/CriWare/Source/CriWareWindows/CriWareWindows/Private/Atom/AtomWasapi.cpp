@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomWasapi.h"
 
 #include "CriWareAtomWindows.h"
@@ -125,16 +125,16 @@ bool FAtomWasapi::SetWasapiEndpoint(CriAtomSoundRendererType SoundRendererType, 
 		HardwareIndex = ((SoundRendererType & ~CRIATOM_SOUND_RENDERER_NATIVE) >> 16) + 1;
 	}
 
-	FName* DeviceName = WasapiEndpoints.Find(DeviceId);
+	FString* DeviceName = WasapiEndpoints.Find(DeviceId);
 	if (DeviceName)
 	{
 		if (HardwareIndex < 1 || HardwareIndex > 4)
 		{
-			UE_LOG(LogCriWareAtom, Error, TEXT("'%s' cannot be assigned. Invalid Sound Renderer specified."), *(*DeviceName).ToString());
+			UE_LOG(LogCriWareAtom, Error, TEXT("'%s' cannot be assigned. Invalid Sound Renderer specified."), *(*DeviceName));
 			return false;
 		}
 
-		UE_LOG(LogCriWareAtom, Log, TEXT("'%s' is assigned to Hardware %d."), *(*DeviceName).ToString(), HardwareIndex);
+		UE_LOG(LogCriWareAtom, Log, TEXT("'%s' is assigned to Hardware %d."), *(*DeviceName), HardwareIndex);
 		FCriWareApi::criAtom_SetDeviceId_WASAPI(SoundRendererType, *DeviceId.ToString());
 		return true;
 	}
@@ -205,7 +205,7 @@ void FAtomWasapi::HandleNativeOnWasapiEndpoint(IMMDevice* Device)
 	DeviceIdentifier = FString(DeviceId);
 	UE_LOG(LogCriWareAtom, Display, TEXT("Audio Device '%s':id(%s) found."), *FriendlyName, *DeviceIdentifier);
 
-	WasapiEndpoints.Add(FName(DeviceIdentifier), FName(FriendlyName));
+	WasapiEndpoints.Add(FName(DeviceIdentifier), FriendlyName);
 
 Cleanup:
 	// Release all our resources that we used above

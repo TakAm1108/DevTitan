@@ -23,6 +23,9 @@ namespace Atom::Insights
 
 		TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> InOwnerTab, const FSpawnTabArgs& InSpawnTabArgs);
 
+		// Must be called before MakeWidget() to take effect (the title bar is only built once).
+		void SetTitleWidget(TSharedPtr<SWidget> InTitleWidget);
+
 		void RebuildAudioAnalyzerRack(TWeakObjectPtr<UAtomRackBase> InAtomRack);
 		void RebuildAudioAnalyzerRack(TWeakObjectPtr<UAtomBus> InSoundSubmix);
 

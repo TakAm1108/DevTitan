@@ -29,9 +29,14 @@ namespace Atom::Insights
 		DECLARE_MULTICAST_DELEGATE(FOnTabSpawn);
 		inline static FOnTabSpawn OnTabSpawn;
 
+		DECLARE_MULTICAST_DELEGATE(FOnSessionAnalysisCompleted);
+		FOnSessionAnalysisCompleted OnSessionAnalysisCompleted;
+
 	private:
 		bool CanSpawnTab(const FSpawnTabArgs& Args) const;
 		TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
+
+		void OnSessionAnalysisCompletedEvent();
 
 		bool Tick(float DeltaTime);
 

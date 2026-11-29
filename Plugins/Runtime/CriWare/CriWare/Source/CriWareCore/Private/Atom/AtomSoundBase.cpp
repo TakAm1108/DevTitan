@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -27,6 +27,8 @@
 #include "Atom/AtomActiveSound.h"
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomSoundCue.h"
+#include "Atom/AtomCustomVersion.h"
+#include "Atom/AtomTraceUtil.h"
 #include "Atom/Mixer/AtomMixerTrace.h"
 
 #if WITH_EDITOR
@@ -37,30 +39,20 @@
 #define LOCTEXT_NAMESPACE "AtomSoundBase"
 
 #if ATOM_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundPlaybackStart)
-UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
-UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundSuperClassName)
-UE_TRACE_EVENT_END()
-
 UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundPriority)
-UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
-UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-UE_TRACE_EVENT_FIELD(float, Priority)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(float, Priority)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(CriWareAtom, SoundDistance)
-UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
-UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-UE_TRACE_EVENT_FIELD(float, Distance)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(float, Distance)
 UE_TRACE_EVENT_END()
 #endif // ATOM_PROFILERTRACE_ENABLED
 
@@ -145,12 +137,7 @@ void UAtomSoundBase::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-#if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() || Ar.IsSaving())
-	{
-
-	}
-#endif // WITH_EDITORONLY_DATA
+	Ar.UsingCustomVersion(FAtomCustomVersion::GUID);
 
 	FStripDataFlags StripFlags(Ar);
 #if WITH_EDITORONLY_DATA
@@ -303,12 +290,12 @@ bool UAtomSoundBase::ShouldApplyInteriorVolumes()
 
 bool UAtomSoundBase::IsLooping() const
 {
-	return (GetDuration() >= INDEFINITELY_LOOPING_DURATION);
+	return (GetDuration() >= ATOM_INDEFINITELY_LOOPING_DURATION);
 }
 
 bool UAtomSoundBase::IsOneShot() const
 {
-	return !(GetDuration() >= INDEFINITELY_LOOPING_DURATION);
+	return !(GetDuration() >= ATOM_INDEFINITELY_LOOPING_DURATION);
 }
 
 void UAtomSoundBase::Parse(FAtomRuntime* AtomRuntime, const UPTRINT PlaybackInstanceHash, FAtomActiveSound& ActiveSound, const FAtomSoundParseParameters& ParseParams, TArray<FAtomPlaybackInstance*>& PlaybackInstances)
@@ -388,7 +375,7 @@ void UAtomSoundBase::Parse(FAtomRuntime* AtomRuntime, const UPTRINT PlaybackInst
 	// Propagate properties and add PlaybackInstance to outgoing array of FPlaybackInstances.
 	PlaybackInstance->SetVolume(ParseParams.Volume); // 1.0 (TODO: derivation for SoundWave)
 	PlaybackInstance->SetVolumeMultiplier(ParseParams.VolumeMultiplier); // contain actual sound volume multiplier
-	//PlaybackInstance->SetDistanceAttenuation(ParseParams.DistanceAttenuation); Attenuation is made by Atom at previous frame
+	PlaybackInstance->SetDistanceAttenuation(ParseParams.DistanceAttenuation, ParseParams.DistanceAttenuationScale); // if atom shape is used it is populated at previous frame.
 	PlaybackInstance->SetOcclusionAttenuation(ParseParams.OcclusionAttenuation);
 	PlaybackInstance->SetPitch(ParseParams.Pitch); // contain actual pitch with sound multiplier (TODO: derivation for SoundWave)
 	PlaybackInstance->bEnableAmplitudeEnvelope = ParseParams.bEnableAmplitudeEnvelope;
@@ -514,6 +501,8 @@ void UAtomSoundBase::Parse(FAtomRuntime* AtomRuntime, const UPTRINT PlaybackInst
 
 	PlaybackInstance->MultiPositionType = ParseParams.MultiPositionType;
 	PlaybackInstance->MultiPositions = ParseParams.MultiPositions;
+	PlaybackInstance->MultiPositionDensityHeadroomScale = ParseParams.MultiPositionDensityHeadroomScale;
+
 
 	PlaybackInstance->SoundData = this;
 	PlaybackInstance->NotifyPlaybackFinishedHooks = ParseParams.NotifyPlaybackFinishedHooks;
@@ -696,27 +685,6 @@ void UAtomSoundBase::Parse(FAtomRuntime* AtomRuntime, const UPTRINT PlaybackInst
 
 	if (bChannelEnabled && bPlaybackIsActive)
 	{
-		if (bIsNewPlayback)
-		{
-			const TObjectPtr<UObject> SoundObjectPtr = FSoftObjectPath(PlaybackInstance->SoundData->GetPathName()).ResolveObject();
-			if (SoundObjectPtr)
-			{
-				const FString SoundClassName = SoundObjectPtr->GetClass()->GetName();
-
-				const TObjectPtr<UClass> SoundSuperClass = SoundObjectPtr->GetClass()->GetSuperClass();
-				const FString SoundSuperClassName = SoundSuperClass ? SoundSuperClass->GetName() : FString();
-
-				UE_TRACE_LOG(CriWareAtom, SoundPlaybackStart, AtomMixerChannel)
-					<< SoundPlaybackStart.RuntimeID(AtomRuntime->GetAtomRuntimeID())
-					<< SoundPlaybackStart.Timestamp(FPlatformTime::Cycles64())
-					<< SoundPlaybackStart.PlayOrder(PlaybackInstance->GetPlayOrder())
-					<< SoundPlaybackStart.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
-					<< SoundPlaybackStart.Name(*SoundObjectPtr->GetPathName())
-					<< SoundPlaybackStart.SoundClassName(*SoundClassName)
-					<< SoundPlaybackStart.SoundSuperClassName(*SoundSuperClassName);
-			}
-		}
-
 		UE_TRACE_LOG(CriWareAtom, SoundPriority, AtomMixerChannel)
 			<< SoundPriority.RuntimeID(AtomRuntime->GetAtomRuntimeID())
 			<< SoundPriority.Timestamp(FPlatformTime::Cycles64())

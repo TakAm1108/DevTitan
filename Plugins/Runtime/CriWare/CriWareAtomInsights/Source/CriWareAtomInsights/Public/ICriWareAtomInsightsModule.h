@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Modules/ModuleInterface.h"
@@ -7,17 +7,22 @@
 
 #include "IAtomInsightsModuleInterface.h"
 
+#define CRI_API CRIWAREATOMINSIGHTS_API
+
 class IAtomInsightsTraceModule;
 
 namespace Atom::Insights
 {
 	class IDashboardViewFactory;
+	class FAtomInsightsCacheManager;
+	class FAtomInsightsDetailsSelectionManager;
+	class FAtomInsightsTimingViewExtender;
 	class FTraceProviderBase;
 } // namespace
 
 using FAtomRuntimeId = uint32;
 
-class CRIWAREATOMINSIGHTS_API ICriWareAtomInsightsModule : public IAtomInsightsModuleInterface
+class ICriWareAtomInsightsModule : public IAtomInsightsModuleInterface
 {
 public:
 	virtual void RegisterDashboardViewFactory(TSharedRef<Atom::Insights::IDashboardViewFactory> InDashboardFactory) = 0;
@@ -25,14 +30,26 @@ public:
 
 	virtual FAtomRuntimeId GetRuntimeID() const = 0;
 
-	virtual IAtomInsightsTraceModule& GetTraceModule() override;
+	CRI_API virtual IAtomInsightsTraceModule& GetTraceModule() override;
+
+	CRI_API virtual Atom::Insights::FAtomInsightsTimingViewExtender& GetTimingViewExtender() override;
+
+	CRI_API virtual Atom::Insights::FAtomInsightsCacheManager& GetCacheManager() override;
+
+#if WITH_EDITOR
+	CRI_API virtual Atom::Insights::FAtomInsightsDetailsSelectionManager& GetDetailsSelectionManager() override;
+#endif
 
 	virtual TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) = 0;
 
-	static ICriWareAtomInsightsModule& GetChecked();
+	static CRI_API bool IsModuleLoaded();
+
+	static CRI_API bool IsLiveSession();
+
+	static CRI_API ICriWareAtomInsightsModule& GetChecked();
 
 #ifdef WITH_EDITOR
-	static ICriWareAtomInsightsModule& GetEditorChecked();
+	static CRI_API ICriWareAtomInsightsModule& GetEditorChecked();
 #endif
 
 	static FName GetName()
@@ -41,3 +58,5 @@ public:
 		return ModuleName.Resolve();
 	}
 };
+
+#undef CRI_API

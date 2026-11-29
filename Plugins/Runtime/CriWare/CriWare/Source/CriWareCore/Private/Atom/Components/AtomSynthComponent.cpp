@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Components/AtomSynthComponent.h"
 
 #include "CriWareLLM.h"
@@ -27,7 +27,7 @@ void UAtomSynthSound::Init(UAtomSynthComponent* InSynthComponent, const int32 In
 	VirtualizationMode = EAtomVirtualizationMode::Normal;
 	//VirtualizationMode = EAtomVirtualizationMode::PlayWhenSilent; // not supported by atom yet
 
-	Duration = INDEFINITELY_LOOPING_DURATION;
+	Duration = ATOM_INDEFINITELY_LOOPING_DURATION;
 	
 	WaveInfo.NumChannels = InNumChannels;
 	WaveInfo.SampleRate = InSampleRate;

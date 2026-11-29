@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -457,7 +457,7 @@ void FAtomRuntimeManager::LogListOfAtomRuntimes()
 		);
 	}
 
-	UE_LOG(LogAudio, Display, TEXT("Active Atom Runtimes:\n%s"), *ListOfRuntimes);
+	UE_LOG(LogCriWareAtom, Display, TEXT("Active Atom Runtimes:\n%s"), *ListOfRuntimes);
 }
 
 FAtomRuntimeHandle FAtomRuntimeManager::CreateNewRuntime(const FAtomRuntimeParams& InParams)
@@ -748,13 +748,6 @@ bool FAtomRuntimeManager::InitializeManager()
 		OnEditorMapChangeHandle = FEditorDelegates::MapChange.AddRaw(this, &FAtomRuntimeManager::OnEditorMapChange);
 #endif
 
-		// register default modulation parameters set in config
-		if (UCriWareCoreSettings* CriWareSettings = GetMutableDefault<UCriWareCoreSettings>())
-		{
-			CriWareSettings->LoadDefaultObjects();
-			CriWareSettings->RegisterModulationParameters();
-		}
-
 		return true;
 	}
 
@@ -766,7 +759,7 @@ bool FAtomRuntimeManager::Initialize()
 {
 	if (!Singleton)
 	{
-		bool bUseSound = FApp::CanEverRenderAudio();
+		bool bUseSound = FCriWareCore::CanEverRenderAtom();
 
 		if (bUseSound)
 		{
@@ -782,6 +775,16 @@ bool FAtomRuntimeManager::Initialize()
 				UE_LOG(LogCriWareAtom, Warning, TEXT("Atom Manager Initialization Failed!"));
 				delete Singleton;
 				Singleton = nullptr;
+			}
+		}
+		else
+		{
+			static bool bDoOnce = false;
+			if (!bDoOnce)
+			{
+				UE_LOG(LogCriWareAtom, Display, TEXT("Atom Runtime Manager not initializing due to all audio being disabled. If this is not intentional, please check command line arguments for \"-nosound\" or \"-noatom\"."));
+
+				bDoOnce = true;
 			}
 		}
 	}
@@ -1414,7 +1417,7 @@ FAtomRuntimeManager::FAtomRuntimeContainer::FAtomRuntimeContainer(const FAtomRun
 	check(RuntimeManager->AtomRuntimeModule);
 
 	// CreateAtom
-	if (CriWareSettings->bUseUnrealSoundRenderer)
+	if (CriWareSettings->AtomAudioRouting != EAtomAudioRouting::Disable)
 	{
 		Runtime = new FAtomRuntimeUnrealAudio(RuntimeManager->AtomRuntimeModule);
 	}

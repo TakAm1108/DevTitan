@@ -1,4 +1,4 @@
-﻿
+
 namespace UnrealBuildTool.Rules
 {
 	public class CriWareSoundscape : ModuleRules

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
 *
 * CRI Middleware SDK
 *
@@ -24,6 +24,7 @@
 #include "CriWare.h"
 #include "CriWareApi.h"
 #include "CriWareCoreSettings.h"
+#include "Atom/AtomCustomVersion.h"
 
 DEFINE_LOG_CATEGORY(LogCriWareWindowsSettings);
 
@@ -34,29 +35,24 @@ UCriWareWindowsSettings::UCriWareWindowsSettings(const FObjectInitializer& Objec
 {
 	SectionName = TEXT("Windows - ADX Atom");
 
-	//     Common WASAPI
-	WASAPISettings.bWASAPI_IsExclusive = false;
-	WASAPISettings.WASAPI_BitsPerSample = 24;
-	WASAPISettings.WASAPI_NumChannels = CRIATOM_DEFAULT_INPUT_MAX_CHANNELS;
-	WASAPISettings.WASAPI_SamplingRate = CRIATOM_DEFAULT_OUTPUT_SAMPLING_RATE;
+	// Since property values are set by customize, add a space to CDO values to ensure they are saved to config file even if reverted.
+	FName DefaultDeviceName = *(LOCTEXT("AtomDefaultDeviceLabel", "Default Device").ToString() + TEXT(" "));
 
 	for (int Index = (uint8)EAtomSoundRendererType::Default; Index <= (uint8)EAtomSoundRendererType::Aux; Index++)
 	{
-		EndpointMappings[Index] = FName(GetHardwareDeviceOptions()[0]);
+		EndpointMappings[Index] = DefaultDeviceName;
+#if WITH_EDITORONLY_DATA
+		EndpointDisplayNameMappings[Index] = DefaultDeviceName.ToString();
+#endif
 	}
-
-	// Since property values are set by customize, add a space to CDO values to ensure they are saved to config file even if reverted.
-	FName DefaultDeviceName = *(LOCTEXT("AtomDefaultDeviceLabel", "Default Device").ToString() + TEXT(" "));
-	Hardware1 = Hardware2 = Hardware3 = Hardware4 = DefaultDeviceName;
 }
 
+//~ UObject interface
 void UCriWareWindowsSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 {
 	Super::PostReloadConfig(PropertyThatWasLoaded);
 
 #if PLATFORM_WINDOWS
-
-	
 
 #endif //PLATFORM_WINDOWS
 }
@@ -100,13 +96,38 @@ void UCriWareWindowsSettings::PostEditChangeProperty(struct FPropertyChangedEven
 void UCriWareWindowsSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (SettingsVersion < FAtomCustomVersion::BeforeCustomVersionWasAdded)
+	{
+		for (int Index = (uint8)EAtomSoundRendererType::Default; Index <= (uint8)EAtomSoundRendererType::Aux; Index++)
+		{
+			const FName DefaultDeviceName = *(LOCTEXT("AtomDefaultDeviceLabel", "Default Device").ToString() + TEXT(" "));
+
+			auto UpdateHarwareDevice = [=, this](const FName& HardwareName, const FName& HardwareDeviceName)
+			{
+				if (EndpointMappings[Index] == HardwareName)
+				{
+					EndpointMappings[Index] = HardwareDeviceName.IsNone() ? DefaultDeviceName : HardwareDeviceName;
+					EndpointDisplayNameMappings[Index] = EndpointMappings[Index].ToString();
+				}
+			};
+
+			UpdateHarwareDevice(FName(TEXT("Hardware Device 1")), Hardware1_DEPRECATED);
+			UpdateHarwareDevice(FName(TEXT("Hardware Device 2")), Hardware2_DEPRECATED);
+			UpdateHarwareDevice(FName(TEXT("Hardware Device 3")), Hardware3_DEPRECATED);
+			UpdateHarwareDevice(FName(TEXT("Hardware Device 4")), Hardware4_DEPRECATED);
+		}
+	}
+
+	if (SettingsVersion < FAtomCustomVersion::LatestVersion)
+	{
+		SettingsVersion = FAtomCustomVersion::LatestVersion;
+		TryUpdateDefaultConfigFile();
+	}
+#endif
 }
 
 #endif
-
-TArray<FString> UCriWareWindowsSettings::GetHardwareDeviceOptions() const
-{
-	return { "Hardware Device 1", "Hardware Device 2", "Hardware Device 3", "Hardware Device 4" };
-}
 
 #undef LOCTEXT_NAMESPACE

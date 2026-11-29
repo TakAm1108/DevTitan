@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomInsightsDashboardAssetCommands.h"
 
 #include "Framework/Commands/Commands.h"
@@ -11,6 +11,8 @@
 
 #define LOCTEXT_NAMESPACE "AtomInsights"
 
+UE_DEFINE_TCOMMANDS(Atom::Insights::FDashboardAssetCommands)
+
 namespace Atom::Insights
 {
 	FDashboardAssetCommands::FDashboardAssetCommands()
@@ -22,9 +24,13 @@ namespace Atom::Insights
 	{
 		UI_COMMAND(BrowserSync, "Browse", "Browses to the selected asset in the content browser.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(Open, "Open", "Opens the selected asset(s) in respective editor(s).", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(Save, "Save", "Saves the selected asset.", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control));
+		UI_COMMAND(SaveAll, "Save All", "Saves all modified assets.", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control | EModifierKey::Shift));
 
-		UI_COMMAND(Start, "Start Trace", "Starts the active trace session used by Audio Insights.", EUserInterfaceActionType::Button, FInputChord());
-		UI_COMMAND(Stop, "Stop Trace", "Stops the active trace session used by Audio Insights.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(Start, "Start Trace", "Starts the active trace session used by Atom Insights.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(Stop, "Stop Trace", "Stops the active trace session used by Atom Insights.", EUserInterfaceActionType::Button, FInputChord());
+	
+		UI_COMMAND(CreateTraceBookmark, "Create Trace Bookmark", "Places a bookmark inside a trace file when tracing with Atom Insights.", EUserInterfaceActionType::Button, FInputChord(EKeys::M, EModifierKey::Control));
 	}
 
 	void FDashboardAssetCommands::AddAssetCommands(FToolBarBuilder& OutToolbarBuilder) const
@@ -58,6 +64,16 @@ namespace Atom::Insights
 		return Open;
 	}
 
+	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetSaveCommand() const
+	{
+		return Save;
+	}
+
+	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetSaveAllCommand() const
+	{
+		return SaveAll;
+	}
+
 	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetStartCommand() const
 	{
 		return Start;
@@ -66,6 +82,11 @@ namespace Atom::Insights
 	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetStopCommand() const
 	{
 		return Stop;
+	}
+
+	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetTraceBookmarkCommand() const
+	{
+		return CreateTraceBookmark;
 	}
 
 	FSlateIcon FDashboardAssetCommands::GetStartIcon() const

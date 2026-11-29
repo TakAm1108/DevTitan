@@ -1,4 +1,4 @@
-﻿
+
 #include "Atom/Mixer/AtomMixerBus.h"
 
 #include "Algo/ForEach.h"
@@ -183,7 +183,7 @@ namespace Atom
 #if ATOM_PROFILERTRACE_ENABLED
 				if (bIsEnvelopeFollowing)
 				{
-					ProcessEnvelopeFollower(PushBufferPtr);
+					ProcessEnvelopeFollower(PushBufferPtr, MaxSplitSamples);
 				}
 #endif // ATOM_PROFILERTRACE_ENABLED
 			}
@@ -418,7 +418,7 @@ namespace Atom
 			EnvelopeFollower.Init(EnvelopeFollowerInitParams);
 
 			// Zero out any previous envelope values which may have been in the array before starting up
-			for (int32 ChannelIndex = 0; ChannelIndex < AUDIO_MIXER_MAX_OUTPUT_CHANNELS; ++ChannelIndex)
+			for (int32 ChannelIndex = 0; ChannelIndex < ATOM_MIXER_MAX_OUTPUT_CHANNELS; ++ChannelIndex)
 			{
 				EnvelopeValues[ChannelIndex] = 0.0f;
 			}
@@ -432,7 +432,7 @@ namespace Atom
 		bIsEnvelopeFollowing = false;
 	}
 
-	void FMixerAudioBus::ProcessEnvelopeFollower(const float* InBuffer)
+	void FMixerAudioBus::ProcessEnvelopeFollower(const float* InBuffer, int32 NumSamples)
 	{
 		FMemory::Memset(EnvelopeValues, sizeof(float) * ATOM_MIXER_MAX_OUTPUT_CHANNELS);
 
@@ -443,7 +443,7 @@ namespace Atom
 				EnvelopeFollower.SetNumChannels(NumChannels);
 			}
 
-			EnvelopeFollower.ProcessAudio(InBuffer, NumFrames);
+			EnvelopeFollower.ProcessAudio(InBuffer, NumSamples / NumChannels);
 
 			const TArray<float>& EnvValues = EnvelopeFollower.GetEnvelopeValues();
 

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -22,6 +22,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetThumbnail.h"
 #include "SAssetDropTarget.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "PropertyCustomizationHelpers.h"
 
 #include "Atom/Atom.h"
 #include "Atom/AtomSoundCue.h"
@@ -129,18 +131,17 @@ TSharedRef<IPropertyTypeCustomization> FAtomSoundBaseCustomization::MakeInstance
 
 void FAtomSoundBaseCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
-	// Property handle here is the base struct. We are going to hide it since we're showing it's properties directly.
-	StructPropertyHandle->MarkHiddenByCustomization();
-}
+	if (!IsMapKeyHandle(StructPropertyHandle))
+	{
+		// Property handle here is the base struct. We are going to hide it since we're showing it's properties directly.
+		StructPropertyHandle->MarkHiddenByCustomization();
+		return;
+	}
 
-void FAtomSoundBaseCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
-{
 	UClass* PropertyClass = AtomSoundBaseUtils::GetPropertyClass(StructPropertyHandle);
-
-	// Sound type without bank are not customized.
 	if (!CanCustomize(PropertyClass))
 	{
-		ChildBuilder.AddCustomRow(FText::GetEmpty())
+		HeaderRow
 			.NameContent()
 			[
 				StructPropertyHandle->CreatePropertyNameWidget()
@@ -152,6 +153,43 @@ void FAtomSoundBaseCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 		return;
 	}
 
+	CustomizeRow(StructPropertyHandle, HeaderRow);
+}
+
+void FAtomSoundBaseCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (IsMapKeyHandle(StructPropertyHandle))
+	{
+		return;
+	}
+
+	UClass* PropertyClass = AtomSoundBaseUtils::GetPropertyClass(StructPropertyHandle);
+
+	// Sound type without bank are not customized.
+	if (!CanCustomize(PropertyClass))
+	{
+		TSharedRef<SWidget> NameContentWidget = StructPropertyHandle->CreatePropertyNameWidget();
+
+		ChildBuilder.AddCustomRow(FText::GetEmpty())
+			.DragDropHandler(MakeShared<FAtomSoundArrayReorderHandler>(StructPropertyHandle, NameContentWidget))
+			.NameContent()
+			[
+				NameContentWidget
+			]
+			.ValueContent()
+			[
+				StructPropertyHandle->CreatePropertyValueWidget()
+			];
+		return;
+	}
+
+	CustomizeRow(StructPropertyHandle, ChildBuilder.AddCustomRow(FText::GetEmpty()));
+}
+
+void FAtomSoundBaseCustomization::CustomizeRow(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& Row)
+{
+	UClass* PropertyClass = AtomSoundBaseUtils::GetPropertyClass(StructPropertyHandle);
+
 	// Get handle to layout builder to enable adding properties to categories
 	//IDetailLayoutBuilder& LayoutBuilder = ChildBuilder.GetParentCategory().GetParentLayout();
 
@@ -161,65 +199,57 @@ void FAtomSoundBaseCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 	SoundBankHolder = CreateSoundBankPropertyHolder(PropertyClass);
 	SoundBankHandle = SoundBankHolder.Get()->GetProperty();
 	SoundBankHandle->SetPropertyDisplayName(SoundBaseHandle->GetPropertyDisplayName());
-	SoundBankHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FAtomSoundBaseCustomization::OnSoundBankPropertyChanged));
-	
+
 	// Set default value
 	UObject* SoundBaseObject = AtomSoundBaseUtils::GetValueAsObject(SoundBaseHandle);
 	if (UAtomSoundCue* Cue = Cast<UAtomSoundCue>(SoundBaseObject))
 	{
-		SoundBankHandle->SetValue(Cue->CueSheet);
+		SoundBankHandle->SetValue(Cue->CueSheet, EPropertyValueSetFlags::NotTransactable);
 	}
 	else if (UAtomSoundWave* Wave = Cast<UAtomSoundWave>(SoundBaseObject))
 	{
-		SoundBankHandle->SetValue(Wave->WaveBank);
+		SoundBankHandle->SetValue(Wave->WaveBank, EPropertyValueSetFlags::NotTransactable);
 	}
 	else if (UAtomSoundBase* Sound = Cast<UAtomSoundBase>(SoundBaseObject))
 	{
-		SoundBankHandle->SetValue(Sound);
+		SoundBankHandle->SetValue(Sound, EPropertyValueSetFlags::NotTransactable);
 	}
 	else
 	{
-		SoundBankHandle->SetValue((UObject*)nullptr);
+		SoundBankHandle->SetValue((UObject*)nullptr, EPropertyValueSetFlags::NotTransactable);
 	}
 
-	ChildBuilder.AddCustomRow(FText::GetEmpty())
-		.NameContent()
-		[
-			SoundBankHandle->CreatePropertyNameWidget()
-		]
-		.ValueContent()
-		[
-			SNew(SAssetDropTarget)
-				.OnAreAssetsAcceptableForDropWithReason_Lambda([&](TArrayView<FAssetData> InAssets, FText& OutReason) -> bool
-					{
-						if (InAssets.Num() > 0)
-						{
-							return AtomSoundBaseUtils::IsClassChildOfPropertyClass(InAssets[0].GetClass(), SoundBankHandle)
-								|| OnIsAssetAcceptableForDropWithReason(InAssets[0], OutReason);
-						}
-						return false;
-					})
-				.OnAssetsDropped_Lambda([&](const FDragDropEvent& Event, TArrayView<FAssetData> InAssets) -> void
-					{
-						if (InAssets.Num() > 0)
-						{
-							if (AtomSoundBaseUtils::IsClassChildOfPropertyClass(InAssets[0].GetClass(), SoundBankHandle))
-							{
-								SoundBankHandle->SetValue(InAssets[0]);
-								SoundBaseHandle->SetValue((UObject*)nullptr);
-								//SoundBasePicker-> null
-							}
-							else
-							{
-								OnAssetDropped(Event, InAssets[0]);
-							}
-						}
-					})
-				.Content()
-				[
-					SoundBankHandle->CreatePropertyValueWidget()
-				]
-		];
+	SoundBankHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FAtomSoundBaseCustomization::OnSoundBankPropertyChanged));
+
+	int32 ElementIndex = StructPropertyHandle->GetIndexInArray();
+	TSharedPtr<SWidget> InsertDeleteDuplicateButtons;
+	if (TSharedPtr<IPropertyHandle> ParentHandle = StructPropertyHandle->GetParentHandle(); !IsMapKeyHandle(StructPropertyHandle) && ParentHandle.IsValid() && ElementIndex != INDEX_NONE)
+	{
+		if (TSharedPtr<IPropertyHandleArray> ParentArrayHandle = ParentHandle->AsArray())
+		{
+			InsertDeleteDuplicateButtons = PropertyCustomizationHelpers::MakeInsertDeleteDuplicateButton(
+				FExecuteAction::CreateLambda([ParentArrayHandle, ElementIndex]() { ParentArrayHandle->Insert(ElementIndex); }),
+				FExecuteAction::CreateLambda([ParentArrayHandle, ElementIndex]() { ParentArrayHandle->DeleteItem(ElementIndex); }),
+				FExecuteAction::CreateLambda([ParentArrayHandle, ElementIndex]() { ParentArrayHandle->DuplicateItem(ElementIndex); })
+			);
+		}
+		else if (TSharedPtr<IPropertyHandleSet> ParentSetHandle = ParentHandle->AsSet())
+		{
+			InsertDeleteDuplicateButtons = PropertyCustomizationHelpers::MakeInsertDeleteDuplicateButton(
+				FExecuteAction(),
+				FExecuteAction::CreateLambda([ParentSetHandle, ElementIndex]() { ParentSetHandle->DeleteItem(ElementIndex); }),
+				FExecuteAction()
+			);
+		}
+		else if (TSharedPtr<IPropertyHandleMap> ParentMapHandle = ParentHandle->AsMap())
+		{
+			InsertDeleteDuplicateButtons = PropertyCustomizationHelpers::MakeInsertDeleteDuplicateButton(
+				FExecuteAction(),
+				FExecuteAction::CreateLambda([ParentMapHandle, ElementIndex]() { ParentMapHandle->DeleteItem(ElementIndex); }),
+				FExecuteAction()
+			);
+		}
+	}
 
 	// Setup a sub-object picker to select inner AtomSoundBase from any AtomSoundBank.
 	FSubObjectPickerConfig Config;
@@ -243,30 +273,140 @@ void FAtomSoundBaseCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 	auto ValueWidget = SoundBasePicker->CreateSubObjectPropertyValueWidget();
 	ValueWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &FAtomSoundBaseCustomization::IsSoundPickerEnabled));
 
-	ChildBuilder.AddCustomRow(FText::GetEmpty())
-		.Visibility(TAttribute<EVisibility>(this, &FAtomSoundBaseCustomization::IsSoundBankSelected))
-		.NameContent()
+	TWeakPtr<FAtomSoundBaseCustomization> WeakThisPtr = StaticCastWeakPtr<FAtomSoundBaseCustomization>(AsWeak());
+
+	TSharedRef<SWidget> NameContentWidget =
+		SNew(SWidgetSwitcher)
+		.WidgetIndex_Lambda([WeakThisPtr]()
+		{
+			TSharedPtr<FAtomSoundBaseCustomization> Pinned = WeakThisPtr.Pin();
+			return (Pinned.IsValid() && Pinned->IsSoundBankSelected() == EVisibility::Visible) ? 1 : 0;
+		})
+		+ SWidgetSwitcher::Slot()
+		[
+			SoundBankHandle->CreatePropertyNameWidget()
+		]
+		+ SWidgetSwitcher::Slot()
 		[
 			SNew(STextBlock)
-			.Text_Lambda([this]() 
+			.Text_Lambda([WeakThisPtr]()
 			{
-				FText PropertyName = SoundBaseHandle.IsValid() ? SoundBaseHandle->GetPropertyDisplayName() : LOCTEXT("AtomSoundBaseDetailLabel", "Sound");
-				return	AtomSoundBaseUtils::IsPropertyValueChildOf(SoundBankHandle, UAtomCueSheet::StaticClass()) ? FText::Format(LOCTEXT("AtomSoundBaseDetailCueLabel", "{0} (Cue)"), PropertyName) :
-						AtomSoundBaseUtils::IsPropertyValueChildOf(SoundBankHandle, UAtomWaveBank::StaticClass()) ? FText::Format(LOCTEXT("AtomSoundBaseDetailWaveLabel", "{0} (Wave)"), PropertyName) :
+				TSharedPtr<FAtomSoundBaseCustomization> Pinned = WeakThisPtr.Pin();
+				if (!Pinned.IsValid())
+				{
+					return FText::GetEmpty();
+				}
+
+				FText PropertyName = Pinned->SoundBaseHandle.IsValid() ? Pinned->SoundBaseHandle->GetPropertyDisplayName() : LOCTEXT("AtomSoundBaseDetailLabel", "Sound");
+				return	AtomSoundBaseUtils::IsPropertyValueChildOf(Pinned->SoundBankHandle, UAtomCueSheet::StaticClass()) ? FText::Format(LOCTEXT("AtomSoundBaseDetailCueLabel", "{0} (Cue)"), PropertyName) :
+						AtomSoundBaseUtils::IsPropertyValueChildOf(Pinned->SoundBankHandle, UAtomWaveBank::StaticClass()) ? FText::Format(LOCTEXT("AtomSoundBaseDetailWaveLabel", "{0} (Wave)"), PropertyName) :
 						FText::Format(LOCTEXT("AtomSoundBaseDetailLabel", "{0} (Sound)"), PropertyName);
 			})
-			.ToolTipText_Lambda([this]()
+			.ToolTipText_Lambda([WeakThisPtr]()
 			{
-				return	AtomSoundBaseUtils::IsPropertyValueChildOf(SoundBankHandle, UAtomCueSheet::StaticClass()) ? LOCTEXT("AtomSoundBaseDetailCueTooltip", "The cue in the AtomCueSheet to use.") :
-						AtomSoundBaseUtils::IsPropertyValueChildOf(SoundBankHandle, UAtomWaveBank::StaticClass()) ? LOCTEXT("AtomSoundBaseDetailWaveTooltip", "The wave in the AtomWaveBank to use.") :
+				TSharedPtr<FAtomSoundBaseCustomization> Pinned = WeakThisPtr.Pin();
+				if (!Pinned.IsValid())
+				{
+					return FText::GetEmpty();
+				}
+
+				return	AtomSoundBaseUtils::IsPropertyValueChildOf(Pinned->SoundBankHandle, UAtomCueSheet::StaticClass()) ? LOCTEXT("AtomSoundBaseDetailCueTooltip", "The cue in the AtomCueSheet to use.") :
+						AtomSoundBaseUtils::IsPropertyValueChildOf(Pinned->SoundBankHandle, UAtomWaveBank::StaticClass()) ? LOCTEXT("AtomSoundBaseDetailWaveTooltip", "The wave in the AtomWaveBank to use.") :
 						LOCTEXT("AtomSoundBaseDetailTooltip", "The sound to use.");
 			})
 			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+
+	Row
+		.DragDropHandler(MakeShared<FAtomSoundArrayReorderHandler>(StructPropertyHandle, NameContentWidget))
+		.NameContent()
+		[
+			NameContentWidget
 		]
 		.ValueContent()
 		[
-			ValueWidget
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				.Padding(0.f, 0.f, 0.f, 2.f)
+				[
+					SNew(SAssetDropTarget)
+					.OnAreAssetsAcceptableForDropWithReason_Lambda([&](TArrayView<FAssetData> InAssets, FText& OutReason) -> bool
+					{
+						if (InAssets.Num() > 0)
+						{
+							return AtomSoundBaseUtils::IsClassChildOfPropertyClass(InAssets[0].GetClass(), SoundBankHandle)
+								|| OnIsAssetAcceptableForDropWithReason(InAssets[0], OutReason);
+						}
+						return false;
+					})
+					.OnAssetsDropped_Lambda([&](const FDragDropEvent& Event, TArrayView<FAssetData> InAssets) -> void
+					{
+						if (InAssets.Num() > 0)
+						{
+							if (AtomSoundBaseUtils::IsClassChildOfPropertyClass(InAssets[0].GetClass(), SoundBankHandle))
+							{
+								SoundBankHandle->SetValue(InAssets[0]);
+								SoundBaseHandle->SetValue((UObject*)nullptr);
+								//SoundBasePicker-> null
+							}
+							else
+							{
+								OnAssetDropped(Event, InAssets[0]);
+							}
+						}
+					})
+					.Content()
+					[
+						SoundBankHandle->CreatePropertyValueWidget()
+					]
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SNew(SBox)
+					.Visibility(TAttribute<EVisibility>(this, &FAtomSoundBaseCustomization::IsSoundBankSelected))
+					[
+						ValueWidget
+					]
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(4.0f, 0.0f))
+			[
+				InsertDeleteDuplicateButtons.IsValid() ? InsertDeleteDuplicateButtons.ToSharedRef() : SNullWidget::NullWidget
+			]
 		];
+}
+
+bool FAtomSoundBaseCustomization::CanCustomize(UClass* PropertyClass)
+{
+	if (PropertyClass == UAtomSoundBase::StaticClass()
+		|| PropertyClass == UAtomSoundWave::StaticClass()
+		|| PropertyClass == UAtomSoundCue::StaticClass())
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool FAtomSoundBaseCustomization::IsMapKeyHandle(const TSharedRef<IPropertyHandle>& Handle) const
+{
+	if (TSharedPtr<IPropertyHandle> ParentHandle = Handle->GetParentHandle())
+	{
+		if (FMapProperty* MapProp = CastField<FMapProperty>(ParentHandle->GetProperty()))
+		{
+			return MapProp->KeyProp == Handle->GetProperty() || MapProp->ValueProp == Handle->GetProperty();
+		}
+	}
+	return false;
 }
 
 bool FAtomSoundBaseCustomization::IsSoundPickerEnabled() const
@@ -316,7 +456,7 @@ EVisibility FAtomSoundBaseCustomization::IsSoundBankSelected() const
 {
 	if (!AtomSoundBaseUtils::IsPropertyValueChildOf(SoundBankHandle, UAtomSoundBank::StaticClass()))
 	{
-		return EVisibility::Hidden;
+		return EVisibility::Collapsed;
 	}
 
 	return EVisibility::Visible;
@@ -331,18 +471,6 @@ void FAtomSoundBaseCustomization::OnSoundBankPropertyChanged()
 			SoundBaseHandle->SetValue(SoundBase);
 		}
 	}
-}
-
-bool FAtomSoundBaseCustomization::CanCustomize(UClass* PropertyClass)
-{
-	if (PropertyClass == UAtomSoundBase::StaticClass()
-		|| PropertyClass == UAtomSoundWave::StaticClass()
-		|| PropertyClass == UAtomSoundCue::StaticClass())
-	{
-		return true;
-	}
-
-	return false;
 }
 
 TStrongObjectPtr<UParentObjectPropertyHolder_Base> FAtomSoundBaseCustomization::CreateSoundBankPropertyHolder(UClass* PropertyClass)

@@ -1,9 +1,10 @@
-﻿
+
 #include "Atom/Gameplay/AtomSoundHandleSubsystem.h"
 
 #include "Atom/AtomActiveSound.h"
 #include "Atom/AtomRuntime.h"
 #include "Atom/Interfaces/IAtomSoundHandleOwner.h"
+#include "Atom/AtomTraceUtil.h"
 
 bool UAtomSoundHandleSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -97,6 +98,11 @@ Atom::EResult UAtomSoundHandleSubsystem::Play(const Atom::FSoundHandleID ID)
 			Handle->ActiveSound.MaxDistance = MaxDistance;
 		}
 		
+#if ATOM_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Atom::Trace::EventLog::ID::PlayRequestSoundHandle;
+		Atom::Trace::EventLog::SendActiveSoundEvent(Handle->ActiveSound, *EventLogID);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		AtomRuntime->AddNewActiveSound(Handle->ActiveSound);		
 		return Atom::EResult::Success;
 	}
@@ -108,6 +114,11 @@ void UAtomSoundHandleSubsystem::Stop(const Atom::FSoundHandleID ID)
 {	
 	if(FSoundHandle* Handle = ActiveHandles.Find(ID))
 	{
+#if ATOM_PROFILERTRACE_ENABLED
+		const FString* EventLogID = &Atom::Trace::EventLog::ID::StopRequestedSoundHandle;
+		Atom::Trace::EventLog::SendActiveSoundEvent(Handle->ActiveSound, *EventLogID);
+#endif // ATOM_PROFILERTRACE_ENABLED
+
 		FAtomRuntime* AtomRuntime = GetAtomRuntimeHandle().GetAtomRuntime();
 		AtomRuntime->AddSoundToStop(&Handle->ActiveSound);
 	}

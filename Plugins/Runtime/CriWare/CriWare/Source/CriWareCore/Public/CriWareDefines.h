@@ -1,7 +1,13 @@
-﻿#pragma once
+#pragma once
 
 #if !defined(CRIWARECORE_USE_LLM)
 #define CRIWARECORE_USE_LLM 1
+#endif
+
+// CriWare SDK logging, for debugging purposes. 
+// This will log all CriWare FileSystem calls to standard output, which is very verbose.
+#if !defined(CRIWARECORE_ENABLE_SDK_FILESYSTEM_LOG)
+#define CRIWARECORE_ENABLE_SDK_FILESYSTEM_LOG 0
 #endif
 
 /**

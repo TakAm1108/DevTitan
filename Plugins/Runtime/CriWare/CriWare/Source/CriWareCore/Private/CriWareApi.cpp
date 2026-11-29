@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -21,6 +21,7 @@ extern "C" void CRIAPI criAtomPlayer_ForceStop(CriAtomPlayerHn);
 extern "C" CriAtomExInputPortHn CRIAPI criAtomExInputPort_Create(const CriAtomExInputPortConfig*, void*, CriSint32);
 extern "C" void CRIAPI criAtomExInputPort_Destroy(CriAtomExInputPortHn);
 extern "C" void CRIAPI criAtomExPlayer_SetInputPort(CriAtomExPlayerHn, CriAtomExInputPortHn);
+extern "C" CriBool CRIAPI criAtomEx3dSource_GetMaxAttenuationDistance(CriAtomEx3dSourceHn, CriFloat32*);
 #endif // CRIWARE_USE_ATOM
 
 // Function Wrapper
@@ -216,6 +217,8 @@ criAtomExAsrRack_GetAppliedDspBusSnapshotName_TYPE FCriWareApi::criAtomExAsrRack
 criAtomExAsrRack_GetAttachedDspBusSettingName_TYPE FCriWareApi::criAtomExAsrRack_GetAttachedDspBusSettingName = ::criAtomExAsrRack_GetAttachedDspBusSettingName;
 criAtomExAsrRack_SetBusVolumeByName_TYPE FCriWareApi::criAtomExAsrRack_SetBusVolumeByName = ::criAtomExAsrRack_SetBusVolumeByName;
 criAtomExAsrRack_GetBusVolumeByName_TYPE FCriWareApi::criAtomExAsrRack_GetBusVolumeByName = ::criAtomExAsrRack_GetBusVolumeByName;
+criAtomExAsrRack_SetBusMuteByName_TYPE FCriWareApi::criAtomExAsrRack_SetBusMuteByName = ::criAtomExAsrRack_SetBusMuteByName;
+criAtomExAsrRack_IsBusMutedByName_TYPE FCriWareApi::criAtomExAsrRack_IsBusMutedByName = ::criAtomExAsrRack_IsBusMutedByName;
 criAtomExAsrRack_SetBusPanInfoByName_TYPE FCriWareApi::criAtomExAsrRack_SetBusPanInfoByName = ::criAtomExAsrRack_SetBusPanInfoByName;
 criAtomExAsrRack_GetBusPanInfoByName_TYPE FCriWareApi::criAtomExAsrRack_GetBusPanInfoByName = ::criAtomExAsrRack_GetBusPanInfoByName;
 criAtomExAsrRack_SetBusMatrixByName_TYPE FCriWareApi::criAtomExAsrRack_SetBusMatrixByName = ::criAtomExAsrRack_SetBusMatrixByName;
@@ -228,6 +231,10 @@ criAtomExAsrRack_GetEffectBypass_TYPE FCriWareApi::criAtomExAsrRack_GetEffectByp
 criAtomExAsrRack_AttachBusAnalyzerByName_TYPE FCriWareApi::criAtomExAsrRack_AttachBusAnalyzerByName = ::criAtomExAsrRack_AttachBusAnalyzerByName;
 criAtomExAsrRack_DetachBusAnalyzerByName_TYPE FCriWareApi::criAtomExAsrRack_DetachBusAnalyzerByName = ::criAtomExAsrRack_DetachBusAnalyzerByName;
 criAtomExAsrRack_GetBusAnalyzerInfoByName_TYPE FCriWareApi::criAtomExAsrRack_GetBusAnalyzerInfoByName = ::criAtomExAsrRack_GetBusAnalyzerInfoByName;
+criAtomExAsrRack_GetNumBusChannelsByName_TYPE FCriWareApi::criAtomExAsrRack_GetNumBusChannelsByName = ::criAtomExAsrRack_GetNumBusChannelsByName;
+criAtomExAsrRack_GetBusPeakLevelByName_TYPE FCriWareApi::criAtomExAsrRack_GetBusPeakLevelByName = ::criAtomExAsrRack_GetBusPeakLevelByName;
+criAtomExAsrRack_GetBusRmsLevelByName_TYPE FCriWareApi::criAtomExAsrRack_GetBusRmsLevelByName = ::criAtomExAsrRack_GetBusRmsLevelByName;
+criAtomExAsrRack_GetBusPeakHoldLevelByName_TYPE FCriWareApi::criAtomExAsrRack_GetBusPeakHoldLevelByName = ::criAtomExAsrRack_GetBusPeakHoldLevelByName;
 criAtomExAsrRack_SetBusFilterCallbackByName_TYPE FCriWareApi::criAtomExAsrRack_SetBusFilterCallbackByName = ::criAtomExAsrRack_SetBusFilterCallbackByName;
 criAtomExAsrRack_SetAlternateRackId_TYPE FCriWareApi::criAtomExAsrRack_SetAlternateRackId = ::criAtomExAsrRack_SetAlternateRackId;
 criAtomExAsrRack_GetNumBuses_TYPE FCriWareApi::criAtomExAsrRack_GetNumBuses = ::criAtomExAsrRack_GetNumBuses;
@@ -293,6 +300,10 @@ criAtomExAsrRack_SetBusFilterCallback_TYPE FCriWareApi::criAtomExAsrRack_SetBusF
 criAtomExAsrRack_GetNumRenderedSamples_TYPE FCriWareApi::criAtomExAsrRack_GetNumRenderedSamples = ::criAtomExAsrRack_GetNumRenderedSamples;
 criAtomExAsrRack_ResetPerformanceMonitor_TYPE FCriWareApi::criAtomExAsrRack_ResetPerformanceMonitor = ::criAtomExAsrRack_ResetPerformanceMonitor;
 criAtomExAsrRack_GetPerformanceInfo_TYPE FCriWareApi::criAtomExAsrRack_GetPerformanceInfo = ::criAtomExAsrRack_GetPerformanceInfo;
+criAtomExAsrRack_SetAisacControlById_TYPE FCriWareApi::criAtomExAsrRack_SetAisacControlById = ::criAtomExAsrRack_SetAisacControlById;
+criAtomExAsrRack_SetAisacControlByName_TYPE FCriWareApi::criAtomExAsrRack_SetAisacControlByName = ::criAtomExAsrRack_SetAisacControlByName;
+criAtomExAsrRack_GetAisacControlById_TYPE FCriWareApi::criAtomExAsrRack_GetAisacControlById = ::criAtomExAsrRack_GetAisacControlById;
+criAtomExAsrRack_GetAisacControlByName_TYPE FCriWareApi::criAtomExAsrRack_GetAisacControlByName = ::criAtomExAsrRack_GetAisacControlByName;
 criAtomExOutputPort_CalculateWorkSize_TYPE FCriWareApi::criAtomExOutputPort_CalculateWorkSize = ::criAtomExOutputPort_CalculateWorkSize;
 criAtomExOutputPort_Create_TYPE FCriWareApi::criAtomExOutputPort_Create = ::criAtomExOutputPort_Create;
 criAtomExOutputPort_Destroy_TYPE FCriWareApi::criAtomExOutputPort_Destroy = ::criAtomExOutputPort_Destroy;
@@ -483,6 +494,7 @@ criAtomExVoicePool_FreeAll_TYPE FCriWareApi::criAtomExVoicePool_FreeAll = ::criA
 criAtomExVoicePool_GetNumUsedVoices_TYPE FCriWareApi::criAtomExVoicePool_GetNumUsedVoices = ::criAtomExVoicePool_GetNumUsedVoices;
 criAtomExVoicePool_GetPlayerHandle_TYPE FCriWareApi::criAtomExVoicePool_GetPlayerHandle = ::criAtomExVoicePool_GetPlayerHandle;
 criAtomExVoicePool_CalculateWorkSizeForInstrumentVoicePool_TYPE FCriWareApi::criAtomExVoicePool_CalculateWorkSizeForInstrumentVoicePool = ::criAtomExVoicePool_CalculateWorkSizeForInstrumentVoicePool;
+criAtomExVoicePool_GetIdentifier_TYPE FCriWareApi::criAtomExVoicePool_GetIdentifier = ::criAtomExVoicePool_GetIdentifier;
 criAtomExInputPort_Create_TYPE FCriWareApi::criAtomExInputPort_Create = ::criAtomExInputPort_Create;
 criAtomExInputPort_Destroy_TYPE FCriWareApi::criAtomExInputPort_Destroy = ::criAtomExInputPort_Destroy;
 criAtomExCategory_SetVolumeById_TYPE FCriWareApi::criAtomExCategory_SetVolumeById = ::criAtomExCategory_SetVolumeById;
@@ -671,6 +683,7 @@ criAtomExPlayback_GetCurrentBlockIndex_TYPE FCriWareApi::criAtomExPlayback_GetCu
 criAtomExPlayback_GetPlaybackTrackInfo_TYPE FCriWareApi::criAtomExPlayback_GetPlaybackTrackInfo = ::criAtomExPlayback_GetPlaybackTrackInfo;
 criAtomExPlayback_GetBeatSyncInfo_TYPE FCriWareApi::criAtomExPlayback_GetBeatSyncInfo = ::criAtomExPlayback_GetBeatSyncInfo;
 criAtomExPlayback_SetBeatSyncOffset_TYPE FCriWareApi::criAtomExPlayback_SetBeatSyncOffset = ::criAtomExPlayback_SetBeatSyncOffset;
+criAtomExPlayback_Get3dPosNormalizedDistance_TYPE FCriWareApi::criAtomExPlayback_Get3dPosNormalizedDistance = ::criAtomExPlayback_Get3dPosNormalizedDistance;
 criAtomExPlayer_CalculateWorkSizeForFader_TYPE FCriWareApi::criAtomExPlayer_CalculateWorkSizeForFader = ::criAtomExPlayer_CalculateWorkSizeForFader;
 criAtomExPlayer_AttachFader_TYPE FCriWareApi::criAtomExPlayer_AttachFader = ::criAtomExPlayer_AttachFader;
 criAtomExPlayer_DetachFader_TYPE FCriWareApi::criAtomExPlayer_DetachFader = ::criAtomExPlayer_DetachFader;
@@ -718,6 +731,7 @@ criAtomEx3dSourceList_Destroy_TYPE FCriWareApi::criAtomEx3dSourceList_Destroy = 
 criAtomEx3dSourceList_Add_TYPE FCriWareApi::criAtomEx3dSourceList_Add = ::criAtomEx3dSourceList_Add;
 criAtomEx3dSourceList_Remove_TYPE FCriWareApi::criAtomEx3dSourceList_Remove = ::criAtomEx3dSourceList_Remove;
 criAtomEx3dSourceList_RemoveAll_TYPE FCriWareApi::criAtomEx3dSourceList_RemoveAll = ::criAtomEx3dSourceList_RemoveAll;
+criAtomEx3dSourceList_SetVolumeAdjustmentType_TYPE FCriWareApi::criAtomEx3dSourceList_SetVolumeAdjustmentType = ::criAtomEx3dSourceList_SetVolumeAdjustmentType;
 criAtomEx3dListener_CalculateWorkSize_TYPE FCriWareApi::criAtomEx3dListener_CalculateWorkSize = ::criAtomEx3dListener_CalculateWorkSize;
 criAtomEx3dListener_Create_TYPE FCriWareApi::criAtomEx3dListener_Create = ::criAtomEx3dListener_Create;
 criAtomEx3dListener_Destroy_TYPE FCriWareApi::criAtomEx3dListener_Destroy = ::criAtomEx3dListener_Destroy;
@@ -800,6 +814,7 @@ criAtomExAcb_GetCurrentAcb_TYPE FCriWareApi::criAtomExAcb_GetCurrentAcb = ::criA
 criAtomExAcb_IsParameterPalletAssignedByName_TYPE FCriWareApi::criAtomExAcb_IsParameterPalletAssignedByName = ::criAtomExAcb_IsParameterPalletAssignedByName;
 criAtomEx3dSource_SetAttenuationDistanceSetting_TYPE FCriWareApi::criAtomEx3dSource_SetAttenuationDistanceSetting = ::criAtomEx3dSource_SetAttenuationDistanceSetting;
 criAtomEx3dSource_GetAttenuationDistanceSetting_TYPE FCriWareApi::criAtomEx3dSource_GetAttenuationDistanceSetting = ::criAtomEx3dSource_GetAttenuationDistanceSetting;
+criAtomEx3dSource_GetMaxAttenuationDistance_TYPE FCriWareApi::criAtomEx3dSource_GetMaxAttenuationDistance = ::criAtomEx3dSource_GetMaxAttenuationDistance;
 criAtomExHcaMx_SetBusSendLevel_TYPE FCriWareApi::criAtomExHcaMx_SetBusSendLevel = ::criAtomExHcaMx_SetBusSendLevel;
 criAtomExPlayer_SetBusSendLevel_TYPE FCriWareApi::criAtomExPlayer_SetBusSendLevel = ::criAtomExPlayer_SetBusSendLevel;
 criAtomExPlayer_SetBusSendLevelOffset_TYPE FCriWareApi::criAtomExPlayer_SetBusSendLevelOffset = ::criAtomExPlayer_SetBusSendLevelOffset;
@@ -810,6 +825,7 @@ criAtomEx_GetNumUsedSequenceTrackItems_TYPE FCriWareApi::criAtomEx_GetNumUsedSeq
 criAtomEx3dListener_SetDistanceFactor_TYPE FCriWareApi::criAtomEx3dListener_SetDistanceFactor = ::criAtomEx3dListener_SetDistanceFactor;
 criAtomEx_GetNumUsedAisacAutoModulations_TYPE FCriWareApi::criAtomEx_GetNumUsedAisacAutoModulations = ::criAtomEx_GetNumUsedAisacAutoModulations;
 criAtomEx3dSource_SetConeOrientation_TYPE FCriWareApi::criAtomEx3dSource_SetConeOrientation = ::criAtomEx3dSource_SetConeOrientation;
+criAtomEx3dSource_SetCuboidExtent_TYPE FCriWareApi::criAtomEx3dSource_SetCuboidExtent = ::criAtomEx3dSource_SetCuboidExtent;
 criAtomEx_CalculateWorkSizeForRegisterAcfConfig_TYPE FCriWareApi::criAtomEx_CalculateWorkSizeForRegisterAcfConfig = ::criAtomEx_CalculateWorkSizeForRegisterAcfConfig;
 criAtomEx_RegisterAcfConfig_TYPE FCriWareApi::criAtomEx_RegisterAcfConfig = ::criAtomEx_RegisterAcfConfig;
 criAtomExPlayer_SetSequencePrepareTime_TYPE FCriWareApi::criAtomExPlayer_SetSequencePrepareTime = ::criAtomExPlayer_SetSequencePrepareTime;
@@ -827,6 +843,8 @@ criAtom_GetDeviceId_WASAPI_TYPE FCriWareApi::criAtom_GetDeviceId_WASAPI = ::criA
 #endif
 #if defined XPT_TGT_PC
 criAtom_SetHapticDeviceId_WASAPI_TYPE FCriWareApi::criAtom_SetHapticDeviceId_WASAPI = ::criAtom_SetHapticDeviceId_WASAPI;
+criAtomExAsrRack_SetDeviceId_WASAPI_TYPE FCriWareApi::criAtomExAsrRack_SetDeviceId_WASAPI = ::criAtomExAsrRack_SetDeviceId_WASAPI;
+criAtomExAsrRack_SetHapticDeviceId_WASAPI_TYPE FCriWareApi::criAtomExAsrRack_SetHapticDeviceId_WASAPI = ::criAtomExAsrRack_SetHapticDeviceId_WASAPI;
 #endif
 #ifdef XPT_TGT_MACOSX
 criAtomEx_CalculateWorkSize_MACOSX_TYPE FCriWareApi::criAtomEx_CalculateWorkSize_MACOSX = ::criAtomEx_CalculateWorkSize_MACOSX;
@@ -855,6 +873,7 @@ criAtomLatencyEstimator_IsInitialized_ANDROID_TYPE FCriWareApi::criAtomLatencyEs
 
 #if CRIWARE_USE_ATOM_MONITOR
 criAtomExMonitor_CalculateWorkSize_TYPE FCriWareApi::criAtomExMonitor_CalculateWorkSize = ::criAtomExMonitor_CalculateWorkSize;
+criAtomExMonitor_SetExtraWorkAllocationMode_TYPE FCriWareApi::criAtomExMonitor_SetExtraWorkAllocationMode = ::criAtomExMonitor_SetExtraWorkAllocationMode;
 criAtomExMonitor_Initialize_TYPE FCriWareApi::criAtomExMonitor_Initialize = ::criAtomExMonitor_Initialize;
 criAtomExMonitor_Finalize_TYPE FCriWareApi::criAtomExMonitor_Finalize = ::criAtomExMonitor_Finalize;
 criAtomExMonitor_GetServerIpString_TYPE FCriWareApi::criAtomExMonitor_GetServerIpString = ::criAtomExMonitor_GetServerIpString;
@@ -866,6 +885,8 @@ criAtomExMonitor_SetLogCallbackWithLogMode_TYPE FCriWareApi::criAtomExMonitor_Se
 criAtomExMonitor_SetLogMode_TYPE FCriWareApi::criAtomExMonitor_SetLogMode = ::criAtomExMonitor_SetLogMode;
 criAtomExMonitor_OutputUserLog_TYPE FCriWareApi::criAtomExMonitor_OutputUserLog = ::criAtomExMonitor_OutputUserLog;
 criAtomExMonitor_SetDataUpdateNotificationCallback_TYPE FCriWareApi::criAtomExMonitor_SetDataUpdateNotificationCallback = ::criAtomExMonitor_SetDataUpdateNotificationCallback;
+criAtomEx_GetExtraWorkSizeForRegisterAcfData_TYPE FCriWareApi::criAtomEx_GetExtraWorkSizeForRegisterAcfData = ::criAtomEx_GetExtraWorkSizeForRegisterAcfData;
+criAtomExAcf_GetExtraWorkSizeForLoadAcbData_TYPE FCriWareApi::criAtomExAcf_GetExtraWorkSizeForLoadAcbData = ::criAtomExAcf_GetExtraWorkSizeForLoadAcbData;
 #endif // CRIWARE_USE_ATOM_MONITOR
 
 #if CRIWARE_USE_SOUNDXR

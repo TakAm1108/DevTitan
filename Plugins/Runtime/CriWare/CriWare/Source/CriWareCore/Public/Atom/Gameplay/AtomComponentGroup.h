@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "Components/SceneComponent.h"
@@ -162,8 +162,8 @@ protected:
 
 	CRI_API void GetAllAtomComponents(TArray<TObjectPtr<UAtomComponent>>& OutComponents) const;
 
-	//CRI_API void ExecuteStringParamSubscriptions(const FAudioParameter& StringParam);
-	//CRI_API void ExecuteBoolParamSubscriptions(const FAudioParameter& BoolParam);
+	//CRI_API void ExecuteStringParamSubscriptions(const FAtomAisacParameter& StringParam);
+	//CRI_API void ExecuteBoolParamSubscriptions(const FAtomAisacParameter& BoolParam);
 	CRI_API void ExecuteEventSubscriptions(const FName EventName);
 
 	CRI_API const FAtomAisacParameter* GetParamInternal(const FAtomAisacControl& ParamControl) const;

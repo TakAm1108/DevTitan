@@ -1,78 +1,24 @@
-﻿
-#include "CriWareAtomMixerModule.h"
-#include "CriWareAtomMixerPrivate.h"
+#include "Modules/ModuleManager.h"
 
-#include "Extensions/IAtomRuntimePlugin.h"
+// This module is deprecated since CriWare 2.6 and no longer does anything: bus routing to a
+// mixer endpoint (Atom Craft Mixer2) is now built into CriWareCore, controlled by
+// Project Settings > Atom|Sound Renderer > Enable Atom Bus Endpoints. Kept only as an inert
+// shell so projects that still have this plugin enabled don't break. Remove in a future release.
 
-#include "AtomMixerAtomRuntimePlugin.h"
+DEFINE_LOG_CATEGORY_STATIC(LogCriWareAtomMixerDeprecated, Warning, All);
 
- // Log Categories
-DEFINE_LOG_CATEGORY(LogCriWareAtomMixer2);
-DEFINE_LOG_CATEGORY(LogCriWareAtomMixer2Debug);
-
-#define LOCTEXT_NAMESPACE "CriWareAtomMixerModule"
-
-// Forward Declarations
-class FAtomRuntime;
-
-// For creating our custom source data override plugin
-class FAtomMixerAtomRuntimePluginFactory
-	: public IAtomRuntimePluginFactory
-{
-public:
-
-	virtual FString GetDisplayName() override
-	{
-		static FString DisplayName = FString(TEXT("CriWare Atom Mixer"));
-		return DisplayName;
-	}
-
-	virtual bool SupportsPlatform(const FString& PlatformName) override
-	{
-		return true;
-	}
-
-	virtual UClass* GetCustomRuntimeSettingsClass() const override { return nullptr; }// UAtomMixerAtomRuntimeSourceSettings::StaticClass(); }
-
-	virtual TAtomRuntimePluginPtr CreateNewRuntimePlugin(FAtomRuntime* OwningRuntime) override
-	{
-		return TAtomRuntimePluginPtr(new FAtomMixerAtomRuntimePlugin(OwningRuntime));
-	}
-};
-
-class FCriWareAtomMixerModule
-	: public ICriWareAtomMixerModule
+class FCriWareAtomMixerModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
-		IModularFeatures::Get().RegisterModularFeature(FAtomMixerAtomRuntimePluginFactory::GetModularFeatureName(), &AtomMixerAtomRuntimePluginFactory);
+		UE_LOG(LogCriWareAtomMixerDeprecated, Warning, TEXT("The CriWareAtomMixer plugin is deprecated since CriWare 2.6 and no longer does anything. ")
+			TEXT("Its behavior (bus routing to a mixer endpoint, Atom Craft Mixer2) is now built into CriWareCore, controlled by Project Settings > Atom|Sound Renderer > Enable Atom Bus Endpoints. ")
+			TEXT("You can disable this plugin in your project's plugin list."));
 	}
 
 	virtual void ShutdownModule() override
 	{
 	}
-
-public:
-
-	// Plugins
-	IAtomPluginFactory* GetPluginFactory(EAtomPlugin PluginType)
-	{
-		switch (PluginType)
-		{
-		case EAtomPlugin::Runtime:
-			return &AtomMixerAtomRuntimePluginFactory;
-			break;
-		default:
-			return nullptr;
-		}
-	}
-
-private:
-
-	// Factories
-	FAtomMixerAtomRuntimePluginFactory AtomMixerAtomRuntimePluginFactory;
 };
-
-#undef LOCTEXT_NAMESPACE
 
 IMPLEMENT_MODULE(FCriWareAtomMixerModule, CriWareAtomMixer)

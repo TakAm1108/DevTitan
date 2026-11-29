@@ -1,4 +1,4 @@
-﻿
+
 #include "AtomLevelMeter.h"
 
 #include "UObject/UObjectGlobals.h"
@@ -18,7 +18,7 @@ UAtomLevelMeter::UAtomLevelMeter(const FObjectInitializer& ObjectInitializer)
 	Orientation = EOrientation::Orient_Vertical;
 
 	// TODO: Move to style set
-	BackgroundColor = FLinearColor(0.0075f, 0.0075f, 0.0075, 1.0f);
+	BackgroundColor = FLinearColor(0.0075f, 0.0075f, 0.0075f, 1.0f);
 	MeterBackgroundColor = FLinearColor(0.031f, 0.031f, 0.031f, 1.0f);
 	MeterValueColor = FLinearColor(0.025719f, 0.208333f, 0.069907f, 1.0f);
 	MeterPeakColor = FLinearColor(0.24349f, 0.708333f, 0.357002f, 1.0f);
@@ -189,13 +189,6 @@ const FText UAtomLevelMeter::GetPaletteCategory()
 }
 #endif
 
-const FName FAtomLevelMeterDefaultColorStyle::TypeName(TEXT("FAtomLevelMeterDefaultColorStyle"));
-
-const FAtomLevelMeterDefaultColorStyle& FAtomLevelMeterDefaultColorStyle::GetDefault()
-{
-	static FAtomLevelMeterDefaultColorStyle Style;
-	return Style;
-}
 
 namespace AtomWidgets
 {
@@ -313,11 +306,10 @@ namespace AtomWidgets
 		Analyzer->Settings = Settings.Get();
 
 		bUseExternalAudioBus = InExternalAudioBus != nullptr;
-
 		AudioBus = bUseExternalAudioBus ? TStrongObjectPtr(InExternalAudioBus.Get()) : TStrongObjectPtr(NewObject<UAtomAudioBus>());
 		if (!bUseExternalAudioBus)
 		{
-			AudioBus->AudioBusChannels = EAtomAudioBusChannels(InNumChannels - 1);
+			AudioBus->AudioBusChannels = AtomAudioBusUtils::ConvertIntToEAtomAudioBusChannels(InNumChannels);
 		}
 
 		ResultsDelegateHandle = Analyzer->OnLatestPerChannelMeterResultsNative.AddRaw(this, &FAtomLevelMeter::OnAudioBusMeterOutput);

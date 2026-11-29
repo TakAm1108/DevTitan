@@ -1,9 +1,11 @@
-﻿
+
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "CriWareApi.h"
+
+#define CRI_API CRIWARECORE_API 
 
 enum class ECriWareMemoryType : uint8
 {
@@ -19,13 +21,13 @@ enum class ECriWareMemoryType : uint8
 /** Implementation of native memory allocation callbacks. */
 namespace FCriWareAllocator_Native
 {
-	extern "C" CRIWARECORE_API void* CRIAPI AllocateMemory(void* ObjectPointer, CriUint32 Size);
-	extern "C" CRIWARECORE_API void* CRIAPI ReallocateMemory(void* ObjectPointer, void* Pointer, CriUint32 Size);
-	extern "C" CRIWARECORE_API void CRIAPI FreeMemory(void* ObjectPointer, void* Pointer);
+	extern "C" CRI_API void* CRIAPI AllocateMemory(void* ObjectPointer, CriUint32 Size);
+	extern "C" CRI_API void* CRIAPI ReallocateMemory(void* ObjectPointer, void* Pointer, CriUint32 Size);
+	extern "C" CRI_API void CRIAPI FreeMemory(void* ObjectPointer, void* Pointer);
 }
 
 /** Structure to maintain allocation functions and allow c++ classes method functions for CriWare libraries. */
-struct CRIWARECORE_API FCriWareAllocator
+struct FCriWareAllocator
 {
 	friend void* CRIAPI FCriWareAllocator_Native::AllocateMemory(void* ObjectPointer, CriUint32 Size);
 	friend void* CRIAPI FCriWareAllocator_Native::ReallocateMemory(void* ObjectPointer, void* Pointer, CriUint32 Size);
@@ -44,9 +46,9 @@ private:
 
 public:
 
-	FCriWareAllocator() : FCriWareAllocator(DefaultAlloc, DefaultRealloc, DefaultFree, nullptr) {}
+	CRI_API FCriWareAllocator() : FCriWareAllocator(DefaultAlloc, DefaultRealloc, DefaultFree, nullptr) {}
 
-	FCriWareAllocator(const FAllocator& AllocFunc, const FDeallocator& FreeFunc, void* InObjectPointer)
+	CRI_API FCriWareAllocator(const FAllocator& AllocFunc, const FDeallocator& FreeFunc, void* InObjectPointer)
 		: AllocateCallback(AllocFunc)
 		, ReallocateCallback(nullptr)
 		, FreeCallback(FreeFunc)
@@ -54,7 +56,7 @@ public:
 	{
 	}
 
-	FCriWareAllocator(const FAllocator& AllocFunc, const FReallocator& ReallocFunc, const FDeallocator& FreeFunc, void* InObjectPointer)
+	CRI_API FCriWareAllocator(const FAllocator& AllocFunc, const FReallocator& ReallocFunc, const FDeallocator& FreeFunc, void* InObjectPointer)
 		: AllocateCallback(AllocFunc)
 		, ReallocateCallback(ReallocFunc)
 		, FreeCallback(FreeFunc)
@@ -68,9 +70,11 @@ public:
 
 protected:
 
-	static FCriWareAllocator DefaultAllocator;
+	static CRI_API FCriWareAllocator DefaultAllocator;
 	
-	static void* DefaultAlloc(void* ObjectPointer, unsigned int Size);
-	static void* DefaultRealloc(void* ObjectPointer, void* Pointer, unsigned int Size);
-	static void DefaultFree(void* ObjectPointer, void* Pointer);
+	static CRI_API void* DefaultAlloc(void* ObjectPointer, unsigned int Size);
+	static CRI_API void* DefaultRealloc(void* ObjectPointer, void* Pointer, unsigned int Size);
+	static CRI_API void DefaultFree(void* ObjectPointer, void* Pointer);
 };
+
+#undef CRI_API 

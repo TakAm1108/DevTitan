@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Misc/EnumClassFlags.h"
@@ -107,6 +107,12 @@ public:
 	FAtomMonitor();
 	~FAtomMonitor();
 
+	/** Enable or disable the Atom Profiler extra data allocation when loading Acb and Acf files and data. */
+	void SetEnableProfiler(bool bEnable);
+
+	/** Whether the Atom Profiler extra data allocation is enabled or not. */
+	FORCEINLINE bool IsProfilerEnabled() const { return bEnableProfiler; }
+
 	/** Starts Atom Monitor monitoring and server listening for a client on given port.  */
 	bool Start(const uint16 InListenPort = ATOM_MONITOR_DEFAULT_PORT);
 
@@ -160,6 +166,7 @@ private:
 	bool bIsStarted = false;
 	bool bIsConnected = false;
 	bool bLogToUELog = false;
+	bool bEnableProfiler = false;
 	FAtomRuntimeId RuntimeID = INDEX_NONE;
 
 public:

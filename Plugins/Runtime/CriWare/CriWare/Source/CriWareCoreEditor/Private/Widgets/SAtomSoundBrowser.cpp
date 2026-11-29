@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
 *
 * CRI Middleware SDK
 *
@@ -615,12 +615,23 @@ void SAtomSoundBrowser::ExecuteReferenceViewer()
 {
 	TArray<FAssetData> Assets = GetCurrentSelectionDelegate.Execute();
 	TArray<FAssetIdentifier> AssetIdentifiers;
-	IAssetManagerEditorModule::ExtractAssetIdentifiersFromAssetDataList(Assets, AssetIdentifiers);
-
-	if (AssetIdentifiers.Num() > 0)
+	for (auto& AssetData : Assets)
 	{
-		IAssetManagerEditorModule::Get().OpenReferenceViewerUI(AssetIdentifiers);
+		if (!AssetData.IsTopLevelAsset())
+		{
+			AssetIdentifiers.Add(FAssetIdentifier(
+				AssetData.PackageName,
+				FName(AssetData.GetSoftObjectPath().GetAssetName()),
+				AssetData.AssetName
+			));
+		}
+		else
+		{ 
+			AssetIdentifiers.Add(AssetData.PackageName);
+		}
 	}
+
+	FEditorDelegates::OnOpenReferenceViewer.Broadcast(AssetIdentifiers, FReferenceViewerParams());
 }
 
 void SAtomSoundBrowser::ExecuteSizeMap()

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -14,9 +14,27 @@
 
 #include "CriWareCorePrivate.h"
 #include "CriWareApi.h"
+#include "CriWareTrace.h"
 #include "Atom/Atom.h"
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomAttenuation.h"
+#include "Atom/Mixer/AtomMixerTrace.h"
+
+#if ATOM_PROFILERTRACE_ENABLED
+
+UE_TRACE_EVENT_BEGIN(CriWareAtom, ListenerTransform)
+	UE_TRACE_EVENT_FIELD(uint32, RuntimeID)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(int32, ListenerIndex)
+	UE_TRACE_EVENT_FIELD(double, LocationX)
+	UE_TRACE_EVENT_FIELD(double, LocationY)
+	UE_TRACE_EVENT_FIELD(double, LocationZ)
+	UE_TRACE_EVENT_FIELD(double, RotatorPitch)
+	UE_TRACE_EVENT_FIELD(double, RotatorYaw)
+	UE_TRACE_EVENT_FIELD(double, RotatorRoll)
+UE_TRACE_EVENT_END()
+
+#endif // ATOM_PROFILERTRACE_ENABLED
 
 FAtomListener::FAtomListener(FAtomRuntime* InAtomRuntime)
 	: AtomRuntime(InAtomRuntime)
@@ -112,6 +130,25 @@ void FAtomListener::Update()
 
 		FCriWareApi::criAtomEx3dListener_Update(ExListener);
 	}
+
+#if ATOM_PROFILERTRACE_ENABLED
+	if (AtomRuntime != nullptr && UE_TRACE_CHANNELEXPR_IS_ENABLED(AtomMixerChannel))
+	{
+		const FVector  Location = Transform.GetTranslation();
+		const FRotator Rotator = Transform.GetRotation().Rotator();
+
+		UE_TRACE_LOG(CriWareAtom, ListenerTransform, AtomMixerChannel)
+			<< ListenerTransform.RuntimeID(AtomRuntime->GetAtomRuntimeID())
+			<< ListenerTransform.Timestamp(FPlatformTime::Cycles64())
+			<< ListenerTransform.ListenerIndex(ListenerIndex)
+			<< ListenerTransform.LocationX(Location.X)
+			<< ListenerTransform.LocationY(Location.Y)
+			<< ListenerTransform.LocationZ(Location.Z)
+			<< ListenerTransform.RotatorPitch(Rotator.Pitch)
+			<< ListenerTransform.RotatorYaw(Rotator.Yaw)
+			<< ListenerTransform.RotatorRoll(Rotator.Roll);
+	}
+#endif // ATOM_PROFILERTRACE_ENABLED
 }
 
 FVector FAtomListenerProxy::GetPosition(bool bAllowOverride) const

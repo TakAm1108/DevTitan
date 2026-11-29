@@ -1,4 +1,4 @@
-﻿
+
 
 #include "CriWareMemory.h"
 #include "HAL/UnrealMemory.h"
@@ -66,6 +66,8 @@ void* FCriWareAllocator::DefaultRealloc(void*, void* Pointer, unsigned int Size)
 
 void FCriWareAllocator::DefaultFree(void*, void* Pointer)
 {
+	LLM_SCOPE_CRIWARE(ELLMTagCriWare::Atom);
+
 #if STATS
 	uint32 BytesInUseCount = FMemory::GetAllocSize(Pointer);
 	DEC_MEMORY_STAT_BY(STAT_CriWare_Memory, BytesInUseCount);

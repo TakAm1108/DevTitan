@@ -1,4 +1,4 @@
-﻿
+
 #include "Providers/ControlBusTraceProvider.h"
 
 #include "Trace/Analyzer.h"
@@ -88,9 +88,9 @@ namespace Atom::Insights
 				Builder.RouteEvent(RouteId_Update, "CriWareAtom", "ControlBusUpdate");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
 			{
-				LLM_SCOPE_BYNAME(TEXT("AtomInsights/FControlBusTraceAnalyzer"));
+				LLM_SCOPE_BYNAME(TEXT("Insights/Atom::FControlBusTraceAnalyzer"));
 
 				FControlBusMessages& Messages = GetProvider<FControlBusTraceProvider>().TraceMessages;
 				switch (RouteId)

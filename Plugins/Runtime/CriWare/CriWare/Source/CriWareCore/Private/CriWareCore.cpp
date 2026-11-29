@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -58,7 +58,11 @@ FCriWareCore::FCriWareCore()
 		FAtomThread::SetUseThreadedAtom(bUseThreadedAtom);
 	}
 
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+#else
 	FCoreDelegates::OnPostEngineInit.AddLambda([]()
+#endif
 	{
 		UCriWareCoreSubsystem::InitializeCriWare();
 	});
@@ -188,6 +192,10 @@ void FCriWareCore::SetupFileSystem(FCriWareAllocator& FsAllocator)
 		//FCriWareApi::criFs_SetFileAccessThreadStackSize(1024 * 1024);
 		// Redirection of FileSystem I/O to I/O Dispatcher.
 		FCriWareApi::criFs_SetSelectIoCallback(CriWareFileIo::SelectIo);
+
+#if CRIWARECORE_ENABLE_SDK_FILESYSTEM_LOG
+		FCriWareApi::criFs_AttachLogOutput(CRIFS_LOGOUTPUT_MODE_DEFAULT, nullptr);
+#endif
 	}
 }
 
@@ -235,12 +243,26 @@ void FCriWareCore::InitializeAtomRuntimeManager()
 {
 	UE_LOG(LogCriWareCore, Verbose, TEXT("Creating Atom Manager"));
 
+	UCriWareCoreSettings* CriWareSettings = GetMutableDefault<UCriWareCoreSettings>();
+
 	FAtomRuntimeManager::Initialize();
 	AtomRuntimeManager = FAtomRuntimeManager::Get();
+
+	// register default modulation parameters set in config
+	if (CriWareSettings)
+	{
+		CriWareSettings->RegisterModulationParameters();
+	}
+
 	if (AtomRuntimeManager)
 	{
 		AtomRuntimeManager->CreateMainAtomRuntime();
 		MainAtomRuntimeHandle = AtomRuntimeManager->GetMainAtomRuntimeHandle();
+	}
+
+	if (CriWareSettings)
+	{
+		CriWareSettings->LoadDefaultObjects();	
 	}
 }
 

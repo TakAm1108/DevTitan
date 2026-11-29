@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -745,6 +745,7 @@ void UAtomRuntimeBlueprintLibrary::GetCategoryStatusByName(const UObject* WorldC
 			CriBool bIsSoloed = false;
 			CriFloat32 Volume = 0.0f;
 			CriSint32 NumCues = 0;
+			CriSint32 NumAttachedAisacPatches = 0;
 
 			// todo call a function of the runtime
 			if (AtomRuntime->IsActive())
@@ -755,13 +756,166 @@ void UAtomRuntimeBlueprintLibrary::GetCategoryStatusByName(const UObject* WorldC
 				bIsSoloed = FCriWareApi::criAtomExCategory_IsSoloedByName(CategoryStr.c_str());
 				Volume = FCriWareApi::criAtomExCategory_GetVolumeByName(CategoryStr.c_str());
 				NumCues = FCriWareApi::criAtomExCategory_GetNumCuePlayingCountByName(CategoryStr.c_str());
+				NumAttachedAisacPatches = FCriWareApi::criAtomExCategory_GetNumAttachedAisacsByName(CategoryStr.c_str());
 			}
 
 			FAtomThread::RunCommandOnGameThread([=]()
 			{
-				OnGetStatus.ExecuteIfBound(CategoryName, (bool)bIsPaused, (bool)bIsMuted, (bool)bIsSoloed, (float)Volume, (int32)NumCues);
+				OnGetStatus.ExecuteIfBound(CategoryName, (bool)bIsPaused, (bool)bIsMuted, (bool)bIsSoloed, (float)Volume, (int32)NumCues, (int32)NumAttachedAisacPatches);
 			});
 		}, GET_STATID(STAT_AtomGetCategoryStatusByName));
+	}
+}
+
+void UAtomRuntimeBlueprintLibrary::SetCategoryAisacControlValueByName(const UObject* WorldContextObject, FName CategoryName, const FAtomAisacControl& AisacControl, float Value)
+{
+	if (CategoryName.IsNone())
+	{
+		return;
+	}
+
+	if (FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeFromWorldContext(WorldContextObject))
+	{
+		DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.SetCategoryAisacControlValueByName"), STAT_AtomSetCategoryAisacControlValueByName, STATGROUP_AtomThreadCommands);
+
+		FAtomThread::RunCommandOnAtomThread([AtomRuntime, CategoryName, Control = AisacControl, Value]()
+		{
+			// todo call a function of the runtime
+			if (AtomRuntime->IsActive())
+			{
+				// use AISAC control name and set value to Atom
+				CriFloat32 AsiacValue = Value;
+				if (Control.ID >= 0 && !Control.Name.IsNone())
+				{
+					FCriWareApi::criAtomExCategory_SetAisacControlByName(TCHAR_TO_UTF8(*CategoryName.ToString()), TCHAR_TO_UTF8(*Control.Name.ToString()), Value);
+				}
+				else
+				{
+					UE_LOG(LogCriWareAtom, Error, TEXT("Failed to set AISAC control value to category '%s' with invalid control name or id."), *CategoryName.ToString());
+				}
+			}
+		}, GET_STATID(STAT_AtomSetCategoryAisacControlValueByName));
+	}
+}
+
+float UAtomRuntimeBlueprintLibrary::GetCategoryAisacControlValueByName(const UObject* WorldContextObject, FName CategoryName, const FAtomAisacControl& AisacControl)
+{
+	// Direct SDK call since this is a single value return and is not expected to cause hitching. 
+	// If this becomes a problem we can change this to be async like the other functions.
+	
+	bool Result = false;
+	CriFloat32 AsiacValue = 0.0f;
+	if (AisacControl.ID >= 0 && !AisacControl.Name.IsNone())
+	{
+		Result = FCriWareApi::criAtomExCategory_GetCurrentAisacControlValueByName(TCHAR_TO_UTF8(*CategoryName.ToString()), TCHAR_TO_UTF8(*AisacControl.Name.ToString()), &AsiacValue) == CRI_TRUE;
+	}
+	
+	if (!Result)
+	{
+		UE_LOG(LogCriWareAtom, Error, TEXT("Failed to get AISAC control value from category '%s' with invalid control name or id."), *CategoryName.ToString());
+	}
+
+	return (float)AsiacValue;
+}
+
+void UAtomRuntimeBlueprintLibrary::ResetAllCategoryAisacControlsByName(const UObject* WorldContextObject, FName CategoryName)
+{
+	if (CategoryName.IsNone())
+	{
+		return;
+	}
+
+	if (FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeFromWorldContext(WorldContextObject))
+	{
+		DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.ResetAllCategoryAisacControlsByName"), STAT_AtomResetAllCategoryAisacControlsByName, STATGROUP_AtomThreadCommands);
+		FAtomThread::RunCommandOnAtomThread([AtomRuntime, CategoryName]()
+		{
+			// todo call a function of the runtime
+			if (AtomRuntime->IsActive())
+			{
+				FCriWareApi::criAtomExCategory_ResetAllAisacControlByName(TCHAR_TO_UTF8(*CategoryName.ToString()));
+			}
+		}, GET_STATID(STAT_AtomResetAllCategoryAisacControlsByName));
+	}
+}
+
+void UAtomRuntimeBlueprintLibrary::AttachAisacPatchToCategoryByName(const UObject* WorldContextObject, FName CategoryName, UAtomAisacPatch* GlobalAisacPatch)
+{
+	if (CategoryName.IsNone())
+	{
+		return;
+	}
+
+	if (FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeFromWorldContext(WorldContextObject))
+	{
+		DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.AttachAisacPatchToCategoryByName"), STAT_AtomAttachAisacPatchToCategoryByName, STATGROUP_AtomThreadCommands);
+
+		FAtomThread::RunCommandOnAtomThread([AtomRuntime, CategoryName, GlobalAisacPatch]()
+		{
+			if (AtomRuntime->IsActive())
+			{
+				// use AISAC control name and set value to Atom
+				if (IsValid(GlobalAisacPatch))
+				{
+					AtomRuntime->AttachAisacPatchToCategory(FAtomCategory{CategoryName}, GlobalAisacPatch);
+				}
+				else
+				{
+					UE_LOG(LogCriWareAtom, Error, TEXT("Failed to attach AISAC patch to category '%s' with invalid control name or id."), *CategoryName.ToString());
+				}
+			}
+		}, GET_STATID(STAT_AtomAttachAisacPatchToCategoryByName));
+	}
+}
+
+void UAtomRuntimeBlueprintLibrary::DetachAisacPatchFromCategoryByName(const UObject* WorldContextObject, FName CategoryName, UAtomAisacPatch* GlobalAisacPatch)
+{
+	if (CategoryName.IsNone())
+	{
+		return;
+	}
+
+	if (FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeFromWorldContext(WorldContextObject))
+	{
+		DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.DetachAisacPatchFromCategoryByName"), STAT_AtomDetachAisacPatchFromCategoryByName, STATGROUP_AtomThreadCommands);
+
+		FAtomThread::RunCommandOnAtomThread([AtomRuntime, CategoryName, GlobalAisacPatch]()
+		{
+			if (AtomRuntime->IsActive())
+			{
+				// use AISAC control name and set value to Atom
+				if (IsValid(GlobalAisacPatch))
+				{
+					AtomRuntime->DetachAisacPatchFromCategory(FAtomCategory{CategoryName}, GlobalAisacPatch);
+				}
+				else
+				{
+					UE_LOG(LogCriWareAtom, Error, TEXT("Failed to detach AISAC patch to category '%s' with invalid control name or id."), *CategoryName.ToString());
+				}
+			}
+		}, GET_STATID(STAT_AtomDetachAisacPatchFromCategoryByName));
+	}
+}
+
+void UAtomRuntimeBlueprintLibrary::DetachAllAisacPatchesFromCategoryByName(const UObject* WorldContextObject, FName CategoryName)
+{
+	if (CategoryName.IsNone())
+	{
+		return;
+	}
+
+	if (FAtomRuntime* AtomRuntime = FAtomRuntimeManager::GetAtomRuntimeFromWorldContext(WorldContextObject))
+	{
+		DECLARE_CYCLE_STAT(TEXT("FAtomThreadTask.DetachAllAisacPatchesFromCategoryByName"), STAT_AtomDetachAllAisacPatchesFromCategoryByName, STATGROUP_AtomThreadCommands);
+
+		FAtomThread::RunCommandOnAtomThread([AtomRuntime, CategoryName]()
+		{
+			// todo call a function of the runtime
+			if (AtomRuntime->IsActive())
+			{
+				FCriWareApi::criAtomExCategory_DetachAisacAllByName(TCHAR_TO_UTF8(*CategoryName.ToString()));
+			}
+		}, GET_STATID(STAT_AtomDetachAllAisacPatchesFromCategoryByName));
 	}
 }
 

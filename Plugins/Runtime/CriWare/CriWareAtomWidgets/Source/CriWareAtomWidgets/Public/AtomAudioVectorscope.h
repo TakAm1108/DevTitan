@@ -1,4 +1,4 @@
-﻿
+
 #pragma once
 
 #include "UObject/StrongObjectPtr.h"
@@ -33,7 +33,7 @@ namespace AtomWidgets
 			TObjectPtr<UAtomAudioBus> InExternalAudioBus = nullptr);
 
 		CRI_API void CreateAudioBus(const uint32 InNumChannels);
-		CRI_API void CreateDataProvider(Audio::FDeviceId InAudioDeviceId, const float InTimeWindowMs, const float InMaxTimeWindowMs, const float InAnalysisPeriodMs);
+		CRI_API void CreateDataProvider(FAtomRuntimeId InAtomRuntimeId, const float InTimeWindowMs, const float InMaxTimeWindowMs, const float InAnalysisPeriodMs);
 		CRI_API void CreateVectorscopeWidget(const EAudioPanelLayoutType InPanelLayoutType, const FAudioVectorscopePanelStyle* PanelStyle = nullptr);
 
 		CRI_API virtual void StartProcessing() override;

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -18,30 +18,30 @@
 
 #include "AnimNotifyState_TimedAtomSound.generated.h"
 
+#define CRI_API CRIWARECORE_API
+
 // Forward Declarations
 class UAnimSequenceBase;
 class USkeletalMeshComponent;
+class UMeshComponent;
 class UAtomComponent;
 class UAtomSoundBase;
 
 UCLASS(const, HideCategories = Object, CollapseCategories, Config = Game, meta = (DisplayName = "Timed Atom Sound"))
-class CRIWARECORE_API UAnimNotifyState_TimedAtomSound
+class UAnimNotifyState_TimedAtomSound
 	: public UAnimNotifyState
 {
 	GENERATED_BODY()
 
 public:
 
-	UAnimNotifyState_TimedAtomSound();
+	CRI_API UAnimNotifyState_TimedAtomSound();
 
 	//~ Begin UAnimNotify interface
-	virtual FString GetNotifyName_Implementation() const override;
-	UE_DEPRECATED(5.0, "Please use the other Notify function instead")
-	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration) override;
-	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
-	UE_DEPRECATED(5.0, "Please use the other Notify function instead")
-	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation) override;
-	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
+	CRI_API virtual FString GetNotifyName_Implementation() const override;
+	CRI_API virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
+	CRI_API virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
+	CRI_API virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
 #if WITH_EDITOR
 	virtual void ValidateAssociatedAssets() override;
 #endif
@@ -59,6 +59,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="AnimNotify", meta = (ExposeOnSpawn = true))
 	float PitchMultiplier;
 
+	// Should we apply the animation rate scale when calculating the elasped time until stop.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimNotify", meta = (DisplayName = "Apply Rate Scale"))
+	bool bApplyRateScale = true;
+
 	// If this sound should follow its owner
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimNotify")
 	uint32 bFollow:1;
@@ -75,4 +79,18 @@ public:
 	// Socket or bone name to attach sound to
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimNotify", meta = (EditCondition = "bFollow", ExposeOnSpawn = true))
 	FName AttachName;
+
+protected:
+
+	UPROPERTY()
+	TMap<TObjectPtr<UMeshComponent>, TObjectPtr<UAtomComponent>> AtomComponentMap;
+
+	struct FInstanceProgressInfo
+	{
+		double Duration = 1.0f;
+		double Elapsed = 0.0f;
+	};
+	TMap<TObjectPtr<UMeshComponent>, FInstanceProgressInfo> ProgressInfoMap;
 };
+
+#undef CRI_API

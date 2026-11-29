@@ -1,7 +1,8 @@
-﻿
+
 #pragma once
 
 #include "AudioResampler.h"
+#include "DSP/BufferVectorOperations.h"
 
 namespace Atom
 {

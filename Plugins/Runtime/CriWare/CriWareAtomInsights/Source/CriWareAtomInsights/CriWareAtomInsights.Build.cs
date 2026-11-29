@@ -1,10 +1,28 @@
 ﻿
+using System.Data;
 using UnrealBuildTool;
 
 public class CriWareAtomInsights : ModuleRules
 {
 	public CriWareAtomInsights(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bool bIsDefaultVersion = (Target.Version.MajorVersion == 5 && Target.Version.MinorVersion >= 7);
+
+		if (!bIsDefaultVersion)
+		{
+			throw new BuildException("warning : CriWareAtomInsights requires Unreal Engine 5.7 or later. Please change the PluginName from 'CriWareAtomInsights' to 'CriWareAtomInsightsLegacy' in your .uproject file.");
+        }
+
+		// Engine build, everything is linked
+		if (!bIsDefaultVersion && Target.ProjectFile == null)
+		{
+			// This stops UBT from gathering any source files for this module
+			Type = ModuleType.External;
+			PublicIncludePaths.Clear();
+			PrivateIncludePaths.Clear();
+			return;
+		}
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
 		PublicDependencyModuleNames.AddRange
@@ -12,6 +30,8 @@ public class CriWareAtomInsights : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CriWareAtomWidgetsCore",
+				"RewindDebuggerRuntimeInterface",
 				"TraceInsights",
 				"TraceServices",
 				"ToolWidgets",
@@ -22,16 +42,19 @@ public class CriWareAtomInsights : ModuleRules
 		(
 			new string[]
 			{
+				"BuildSettings",
 				"CoreUObject",
+				"DeveloperSettings",
 				"InputCore",
 				"OutputLog",
-				"SignalProcessing",
 				"SessionServices",
 				"Slate",
 				"SlateCore",
-				"TraceLog",
+				"Sockets",
 				"TraceAnalysis",
+				"TraceLog",
 				"ToolMenus",
+				"SignalProcessing",
 				"Projects",
 			}
 		);
@@ -44,6 +67,8 @@ public class CriWareAtomInsights : ModuleRules
 				"CriWare",
 				"CriWareCore",
 				"CriWareAtomWidgets",
+				"AudioWidgets",
+				"AudioWidgetsCore",
 			});
 		}
 
@@ -52,7 +77,6 @@ public class CriWareAtomInsights : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CriWareCoreEditor",
 				"Engine",
 				"UnrealEd",
 			});

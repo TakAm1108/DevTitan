@@ -1,37 +1,17 @@
-﻿
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "Providers/VirtualLoopTraceProvider.h"
 
+#include "Async/ParallelFor.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
-#include "TraceServices/ModuleService.h"
 
-#if !WITH_EDITOR
-#include "Common/PagedArray.h"
-#include "Async/ParallelFor.h"
-#endif // !WITH_EDITOR
+#include "CriWareAtomInsightsModule.h"
+#include "Cache/AtomInsightsCacheManager.h"
 
 namespace Atom::Insights
 {
 	namespace FVirtualLoopTraceProviderPrivate
 	{
-#if !WITH_EDITOR
-		template<typename T>
-		const T* FindClosestMessageToTimestamp(const TraceServices::TPagedArray<T>& InCachedMessages, const double InTimeMarker, const uint32 InPlayOrder)
-		{
-			const int32 ClosestMessageToTimeStampIndex = TraceServices::PagedArrayAlgo::BinarySearchClosestBy(InCachedMessages, InTimeMarker, [](const T& Msg) { return Msg.Timestamp; });
-
-			// Iterate backwards from TimeMarker until we find the matching PlayOrder
-			for (auto It = InCachedMessages.GetIteratorFromItem(ClosestMessageToTimeStampIndex); It; --It)
-			{
-				if (It->PlayOrder == InPlayOrder)
-				{
-					return &(*It);
-				}
-			}
-
-			return nullptr;
-		}
-#endif // !WITH_EDITOR
 	}
 
 	FName FVirtualLoopTraceProvider::GetName_Static()
@@ -39,125 +19,125 @@ namespace Atom::Insights
 		return "AtomVirtualLoopProvider";
 	}
 
-#if !WITH_EDITOR
 	void FVirtualLoopTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
-		using namespace FVirtualLoopTraceProviderPrivate;
 
-		if (!SessionCachedMessages.IsValid())
+		// Helper lambdas
+		auto ProcessVirtualizeMessage = [this](const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage)
 		{
-			return;
-		}
-
-		RuntimeDataMap.Empty();
-
-		// Collect all the virtualize messages registered until this point in time 
-		for (const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage : SessionCachedMessages->VirtualizeCachedMessages)
-		{
-			if (VirtualizeCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
 			UpdateRuntimeEntry(VirtualizeCachedMessage.RuntimeID, VirtualizeCachedMessage.PlayOrder, [&VirtualizeCachedMessage](TSharedPtr<FVirtualLoopDashboardEntry>& Entry)
-				{
-					if (!Entry.IsValid())
-					{
-						Entry = MakeShared<FVirtualLoopDashboardEntry>();
-						Entry->RuntimeID = VirtualizeCachedMessage.RuntimeID;
-						Entry->PlayOrder = VirtualizeCachedMessage.PlayOrder;
-					}
-					Entry->Timestamp = VirtualizeCachedMessage.Timestamp;
-
-					Entry->Name = *VirtualizeCachedMessage.Name;
-					Entry->ComponentID = VirtualizeCachedMessage.ComponentID;
-				});
-		}
-
-		// Selectively remove virtualize messages collected in the step above by knowing which sounds were stopped/realized.
-		// With this we will know what are the virtualized sounds at this point in time.
-		for (const FVirtualLoopMessageBase& StopOrRealizeCachedMessage : SessionCachedMessages->StopOrRealizeCachedMessages)
-		{
-			if (StopOrRealizeCachedMessage.Timestamp > TimeMarker)
 			{
-				break;
-			}
+				if (!Entry.IsValid())
+				{
+					Entry = MakeShared<FVirtualLoopDashboardEntry>();
+					Entry->RuntimeID  = VirtualizeCachedMessage.RuntimeID;
+					Entry->PlayOrder = VirtualizeCachedMessage.PlayOrder;
+				}
+				
+				Entry->Timestamp = VirtualizeCachedMessage.Timestamp;
 
+				Entry->Name        = *VirtualizeCachedMessage.Name;
+				Entry->ComponentID = VirtualizeCachedMessage.ComponentID;
+			});
+		};
+
+		auto ProcessStopOrRealizeMessage = [this](const FVirtualLoopStopOrRealizeMessage& StopOrRealizeCachedMessage)
+		{
 			auto* OutEntry = FindRuntimeEntry(StopOrRealizeCachedMessage.RuntimeID, StopOrRealizeCachedMessage.PlayOrder);
-
+			
 			if (OutEntry && (*OutEntry)->Timestamp < StopOrRealizeCachedMessage.Timestamp)
 			{
 				RemoveRuntimeEntry(StopOrRealizeCachedMessage.RuntimeID, StopOrRealizeCachedMessage.PlayOrder);
 			}
-		}
+		};
 
-		// For now we only retrieve information from AtomRuntimeID 1 (main runtime in standalone games)
-		const FRuntimeData* RuntimeData = RuntimeDataMap.Find(1);
-		if (RuntimeData)
+		// Process cached messages
+		RuntimeDataMap.Empty();
+
+		const FAtomInsightsCacheManager& CacheManager = FCriWareAtomInsightsModule::GetChecked().GetCacheManager();
+
+		// Virtualize cached messages
+		CacheManager.IterateTo<FVirtualLoopVirtualizeMessage>(VirtualLoopMessageNames::Virtualize, TimeMarker, [&ProcessVirtualizeMessage](const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage)
 		{
-			// Collect update messages from virtualized sounds (based on active sounds's PlayOrder)
-			struct CachedEntryInfo
-			{
-				FVirtualLoopUpdateMessage UpdateMessage;
-			};
+			ProcessVirtualizeMessage(VirtualizeCachedMessage);
+		});
 
-			TArray<uint32> PlayOrderArray;
-			(*RuntimeData).GenerateKeyArray(PlayOrderArray);
+		// Stop or realize cached messages
+		CacheManager.IterateTo<FVirtualLoopStopOrRealizeMessage>(VirtualLoopMessageNames::StopOrRealize, TimeMarker, [&ProcessStopOrRealizeMessage](const FVirtualLoopStopOrRealizeMessage& StopOrRealizeCachedMessage)
+		{
+			ProcessStopOrRealizeMessage(StopOrRealizeCachedMessage);
+		});
 
-			TArray<CachedEntryInfo> CachedEntryInfos;
-			CachedEntryInfos.SetNumUninitialized(PlayOrderArray.Num());
-
-			ParallelFor(PlayOrderArray.Num(),
-				[&PlayOrderArray, &CachedEntryInfos, TimeMarker, this](const int32 Index)
-				{
-					const uint32 PlayOrder = PlayOrderArray[Index];
-
-					// Update
-					const FVirtualLoopUpdateMessage* FoundUpdateCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->UpdateCachedMessages, TimeMarker, PlayOrder);
-					if (FoundUpdateCachedMessage)
-					{
-						CachedEntryInfos[Index].UpdateMessage = *FoundUpdateCachedMessage;
-					}
-				});
-
-			// Update the runtime entries with the collected info
-			for (const CachedEntryInfo& CachedEntryInfo : CachedEntryInfos)
-			{
-				UpdateRuntimeEntry(CachedEntryInfo.UpdateMessage.RuntimeID, CachedEntryInfo.UpdateMessage.PlayOrder, [&CachedEntryInfo](TSharedPtr<FVirtualLoopDashboardEntry>& Entry)
-					{
-						if (!Entry.IsValid())
-						{
-							Entry = MakeShared<FVirtualLoopDashboardEntry>();
-							Entry->RuntimeID = CachedEntryInfo.UpdateMessage.RuntimeID;
-							Entry->PlayOrder = CachedEntryInfo.UpdateMessage.PlayOrder;
-						}
-
-						Entry->Timestamp = CachedEntryInfo.UpdateMessage.Timestamp;
-
-						Entry->PlaybackTime = CachedEntryInfo.UpdateMessage.PlaybackTime;
-						Entry->TimeVirtualized = CachedEntryInfo.UpdateMessage.TimeVirtualized;
-						Entry->UpdateInterval = CachedEntryInfo.UpdateMessage.UpdateInterval;
-						Entry->Location = FVector{ CachedEntryInfo.UpdateMessage.LocationX, CachedEntryInfo.UpdateMessage.LocationY, CachedEntryInfo.UpdateMessage.LocationZ };
-						Entry->Rotator = FRotator{ CachedEntryInfo.UpdateMessage.RotatorPitch, CachedEntryInfo.UpdateMessage.RotatorYaw, CachedEntryInfo.UpdateMessage.RotatorRoll };
-					});
-			}
-		}
+		CollectParamsForTimestamp(TimeMarker);
 
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
 	}
-#endif // !WITH_EDITOR
+
+	void FVirtualLoopTraceProvider::CollectParamsForTimestamp(const double InTimeMarker)
+	{
+		using namespace FVirtualLoopTraceProviderPrivate;
+
+		const FRuntimeData* RuntimeData = FindFilteredRuntimeData();
+		if (RuntimeData == nullptr)
+		{
+			return;
+		}
+
+		// Collect update messages from virtualized sounds (based on active sounds's PlayOrder)
+		struct CachedEntryInfo
+		{
+			TOptional<FVirtualLoopUpdateMessage> UpdateMessage;
+		};
+
+		TArray<uint32> PlayOrderArray;
+		RuntimeData->GenerateKeyArray(PlayOrderArray);
+
+		TArray<CachedEntryInfo> CachedEntryInfos;
+		CachedEntryInfos.SetNum(PlayOrderArray.Num());
+
+		const FAtomInsightsCacheManager& CacheManager = FCriWareAtomInsightsModule::GetChecked().GetCacheManager();
+
+		ParallelFor(PlayOrderArray.Num(), [&PlayOrderArray, &CachedEntryInfos, &CacheManager, InTimeMarker, this](const int32 Index)
+		{
+			const uint32 PlayOrder = PlayOrderArray[Index];
+
+			const FVirtualLoopUpdateMessage* FoundUpdateCachedMessage = CacheManager.FindClosestMessage<FVirtualLoopUpdateMessage>(VirtualLoopMessageNames::Update, InTimeMarker, PlayOrder);
+
+			if (FoundUpdateCachedMessage)
+			{
+				CachedEntryInfos[Index].UpdateMessage = *FoundUpdateCachedMessage;
+			}
+		});
+
+		// Update the device entries with the collected info
+		for (const CachedEntryInfo& CachedEntryInfo : CachedEntryInfos)
+		{
+			if (CachedEntryInfo.UpdateMessage.IsSet())
+			{
+				const FVirtualLoopUpdateMessage& VirtualLoopUpdateMessage = CachedEntryInfo.UpdateMessage.GetValue();
+
+				UpdateRuntimeEntry(VirtualLoopUpdateMessage.RuntimeID, VirtualLoopUpdateMessage.PlayOrder, [&VirtualLoopUpdateMessage](TSharedPtr<FVirtualLoopDashboardEntry>& Entry)
+				{
+					if (ensure(Entry.IsValid()))
+					{
+						Entry->Timestamp = VirtualLoopUpdateMessage.Timestamp;
+
+						Entry->PlaybackTime    = VirtualLoopUpdateMessage.PlaybackTime;
+						Entry->TimeVirtualized = VirtualLoopUpdateMessage.TimeVirtualized;
+						Entry->UpdateInterval  = VirtualLoopUpdateMessage.UpdateInterval;
+						Entry->Location        = FVector{ VirtualLoopUpdateMessage.LocationX, VirtualLoopUpdateMessage.LocationY, VirtualLoopUpdateMessage.LocationZ };
+						Entry->Rotator         = FRotator{ VirtualLoopUpdateMessage.RotatorPitch, VirtualLoopUpdateMessage.RotatorYaw, VirtualLoopUpdateMessage.RotatorRoll };
+					}
+				});
+			}
+		}
+	}
 
 	bool FVirtualLoopTraceProvider::ProcessMessages()
 	{
-		auto RemoveEntryFunc = [this](const FVirtualLoopRealizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
+		auto RemoveEntryFunc = [this](const FVirtualLoopStopOrRealizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->StopOrRealizeCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
 
 			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
 			{
@@ -174,17 +154,17 @@ namespace Atom::Insights
 		{
 			TSharedPtr<FVirtualLoopDashboardEntry>* ToReturn = nullptr;
 			UpdateRuntimeEntry(Msg.RuntimeID, Msg.PlayOrder, [&ToReturn, &Msg](TSharedPtr<FVirtualLoopDashboardEntry>& Entry)
+			{
+				if (!Entry.IsValid())
 				{
-					if (!Entry.IsValid())
-					{
-						Entry = MakeShared<FVirtualLoopDashboardEntry>();
-						Entry->RuntimeID = Msg.RuntimeID;
-						Entry->PlayOrder = Msg.PlayOrder;
-					}
-					Entry->Timestamp = Msg.Timestamp;
+					Entry = MakeShared<FVirtualLoopDashboardEntry>();
+					Entry->RuntimeID  = Msg.RuntimeID;
+					Entry->PlayOrder = Msg.PlayOrder;
+				}
+				Entry->Timestamp = Msg.Timestamp;
 
-					ToReturn = &Entry;
-				});
+				ToReturn = &Entry;
+			});
 
 			return ToReturn;
 		};
@@ -193,12 +173,6 @@ namespace Atom::Insights
 		BumpEntryFunc,
 		[this](const FVirtualLoopVirtualizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->VirtualizeCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
 
 			FVirtualLoopDashboardEntry& EntryRef = *OutEntry->Get();
 			EntryRef.Name = Msg.Name;
@@ -209,12 +183,6 @@ namespace Atom::Insights
 		GetEntryFunc,
 		[this](const FVirtualLoopUpdateMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->UpdateCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
 
 			if (OutEntry)
 			{
@@ -227,17 +195,10 @@ namespace Atom::Insights
 			}
 		});
 
-		ProcessMessageQueue<FVirtualLoopRealizeMessage>(TraceMessages.RealizeMessages, GetEntryFunc, RemoveEntryFunc);
+		ProcessMessageQueue<FVirtualLoopStopOrRealizeMessage>(TraceMessages.StopOrRealizeMessages, GetEntryFunc, RemoveEntryFunc);
 
 		return true;
 	}
-
-#if !WITH_EDITOR
-	void FVirtualLoopTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-	{
-		SessionCachedMessages = MakeUnique<FVirtualLoopSessionCachedMessages>(InSession);
-	}
-#endif // !WITH_EDITOR
 
 	UE::Trace::IAnalyzer* FVirtualLoopTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
 	{
@@ -255,33 +216,35 @@ namespace Atom::Insights
 				FTraceAnalyzerBase::OnAnalysisBegin(Context);
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
-				Builder.RouteEvent(RouteId_Stop, "CriWareAtom", "VirtualLoopStopOrRealize");
-				Builder.RouteEvent(RouteId_Update, "CriWareAtom", "VirtualLoopUpdate");
-				Builder.RouteEvent(RouteId_Virtualize, "CriWareAtom", "VirtualLoopVirtualize");
+				Builder.RouteEvent(RouteId_Stop,					"CriWareAtom", "VirtualLoopStopOrRealize");
+				Builder.RouteEvent(RouteId_Update,					"CriWareAtom", "VirtualLoopUpdate");
+				Builder.RouteEvent(RouteId_Virtualize,				"CriWareAtom", "VirtualLoopVirtualize");
+				Builder.RouteEvent(RouteId_IsStillVirtualizedPing,	"CriWareAtom", "VirtualLoopIsVirtualizedPing");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
 			{
 				LLM_SCOPE_BYNAME(TEXT("Insights/Atom::FVirtualLoopTraceAnalyzer"));
 
 				FVirtualLoopMessages& Messages = GetProvider<FVirtualLoopTraceProvider>().TraceMessages;
 				switch (RouteId)
 				{
+					case RouteId_Virtualize:
+					case RouteId_IsStillVirtualizedPing:
+					{
+						CacheMessage<FVirtualLoopVirtualizeMessage>(Context, Messages.VirtualizeMessages);
+						break;
+					}
+
 					case RouteId_Stop:
 					{
-						Messages.StopMessages.Enqueue(FVirtualLoopStopMessage { Context });
+						CacheMessage<FVirtualLoopStopOrRealizeMessage>(Context, Messages.StopOrRealizeMessages);
 						break;
 					}
 
 					case RouteId_Update:
 					{
-						Messages.UpdateMessages.Enqueue(FVirtualLoopUpdateMessage { Context });
-						break;
-					}
-
-					case RouteId_Virtualize:
-					{
-						Messages.VirtualizeMessages.Enqueue(FVirtualLoopVirtualizeMessage { Context });
+						CacheMessage<FVirtualLoopUpdateMessage>(Context, Messages.UpdateMessages);
 						break;
 					}
 
@@ -306,7 +269,8 @@ namespace Atom::Insights
 			{
 				RouteId_Virtualize,
 				RouteId_Update,
-				RouteId_Stop
+				RouteId_Stop,
+				RouteId_IsStillVirtualizedPing
 			};
 
 			TraceServices::IAnalysisSession& Session;
@@ -314,4 +278,4 @@ namespace Atom::Insights
 
 		return new FVirtualLoopTraceAnalyzer(AsShared(), InSession);
 	}
-} // namespace
+} // namespace UE::Audio::Insights

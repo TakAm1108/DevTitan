@@ -1,5 +1,7 @@
-﻿
+
 #include "Atom/Gameplay/AtomRoomVolumeComponent.h"
+
+#include "Components/PrimitiveComponent.h"
 
 #include "Atom/AtomRuntime.h"
 #include "Atom/AtomRuntimeManager.h"

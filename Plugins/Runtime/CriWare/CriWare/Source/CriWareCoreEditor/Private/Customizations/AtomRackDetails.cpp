@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -43,50 +43,23 @@ void FAtomRackDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	}
 	CachedRack = CastChecked<UAtomRack>(Objects[0].Get());*/
 
-	TArray<FName> CategoryNames;
-	DetailLayout.GetCategoryNames(CategoryNames);
-
-	// Get the master bus.
-	TSharedPtr<IPropertyHandle> MasterBusHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, MasterBus), UAtomRackWithParentBase::StaticClass());
+	// Set Atom Rack category in first position.
+	IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory(TEXT("Atom Rack"), LOCTEXT("AtomRackMixerDisplayName", "Atom Rack"));
 	
-	// Hide master bus name.
-	TSharedPtr<IPropertyHandle> BusNameHandle = MasterBusHandle->GetChildHandle(TEXT("BusName"));
-	BusNameHandle->MarkHiddenByCustomization();
+	// Hide Mute properties - not available yet
+	auto MuteHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, bMuteWhenBackgrounded));
+	MuteHandle->MarkHiddenByCustomization();
 
-	// Rename Level Mixer category of master bus.
-	DetailLayout.EditCategory(TEXT("Level Mixer"), LOCTEXT("MasterBusLevelMixerDisplayName", "Level Mixer (Master Bus)"));
-
-	// Rename Envelope Follower category of master bus.
-	DetailLayout.EditCategory(TEXT("Envelope Follower"), LOCTEXT("MasterBusEnvelopeFollowerDisplayName", "Envelope Follower (Master Bus)"));
-	
-	// Show only Effects category if master bus uses effects.
-	UObject* BusObject = nullptr;
-	MasterBusHandle->GetValue(BusObject);
-	if (UAtomBus* MasterBus = Cast<UAtomBus>(BusObject))
-	{
-		if (MasterBus->GetNumEffectPresets() > 0)
-		{
-			DetailLayout.EditCategory(TEXT("Effects"), LOCTEXT("MasterBusEffectsDisplayName", "Effects (Master Bus)"));
-		}
-		else
-		{
-			DetailLayout.HideCategory(TEXT("Effects"));
-		}
-	}
-
-	// Get Buses category.
-	IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory(TEXT("Buses"));
-
-	// Set AtomConfig property in first.
+	// Set AtomConfig property.
 	AtomConfigHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, AtomConfig));
 	AtomConfigHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FAtomRackDetails::OnAtomConfigChanged));
 	CategoryBuilder.AddProperty(AtomConfigHandle);
 
-	// Set DspBusSetting property in first
+	// Set DspBusSetting property
 	DspBusSettingHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, DspBusSetting));
 	DspBusSettingHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FAtomRackDetails::OnDspBusSettingChanged));
+	
 	// replace picker customization because we want to share the AtomConfig handle both Mixer settings and snapshots
-
 	// Configure filter for asset picker.
 	FSubObjectPickerConfig Config;
 	Config.ParentHandle = AtomConfigHandle;
@@ -156,20 +129,81 @@ void FAtomRackDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 			]
 		];
 
-	// Set buses in last position
-	auto BusesHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, Buses));
-	CategoryBuilder.AddProperty(BusesHandle);
+	// Set Rack hierarchy properties.
+	auto ParentRackHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, ParentRack), UAtomRackWithParentBase::StaticClass());
+	CategoryBuilder.AddProperty(ParentRackHandle);
+	auto ChildRacksHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, ChildRacks), UAtomRackBase::StaticClass());
+	CategoryBuilder.AddProperty(ChildRacksHandle);
 
-	// Keep original categories order
-	DetailLayout.SortCategories([=](const TMap<FName, IDetailCategoryBuilder*>& AllCategoryMap)
+	// Set buses collpased by default.
+	auto BusesHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, Buses));
+	CategoryBuilder.AddProperty(BusesHandle).ShouldAutoExpand(false);
+
+	// Set Sound Renderer category.
+	DetailLayout.EditCategory(TEXT("Sound Renderer"), LOCTEXT("SoundRendererMixerDisplayName", "Sound Renderer"));
+
+	// Get the master bus.
+	TSharedPtr<IPropertyHandle> MasterBusHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomRack, MasterBus), UAtomRackWithParentBase::StaticClass());
+
+	// Hide Bus Information category of master bus.
+	DetailLayout.HideCategory(TEXT("Atom Bus"));
+
+	// Rename Envelope Follower category of master bus.
+	DetailLayout.EditCategory(TEXT("Envelope Follower"), LOCTEXT("MasterBusEnvelopeFollowerDisplayName", "Envelope Follower (Master Bus)"));
+
+	// Rename Level Mixer category of master bus.
+	DetailLayout.EditCategory(TEXT("Level Mixer"), LOCTEXT("MasterBusLevelMixerDisplayName", "Level Mixer (Master Bus)"));
+
+	// Hide Mixer Output category of master bus.
+	DetailLayout.HideCategory(TEXT("Mixer Output"));
+
+	// Hide Effects category of master bus.
+	DetailLayout.HideCategory(TEXT("Effects"));
+
+	// Show only Effects category if master bus uses effects.
+	UObject* BusObject = nullptr;
+	MasterBusHandle->GetValue(BusObject);
+	if (UAtomBus* MasterBus = Cast<UAtomBus>(BusObject))
 	{
-		for (const TPair<FName, IDetailCategoryBuilder*>& Pair : AllCategoryMap)
+		if (MasterBus->GetNumEffectPresets() > 0)
 		{
-			const FName CategoryName = Pair.Key;
-			int32 SortOrder = CategoryNames.Find(CategoryName);
-			Pair.Value->SetSortOrder(SortOrder);
+			auto ListEffectSource = TArray<FName>();
+			for (int Index = 0; Index < MasterBus->GetNumEffectPresets(); ++Index)
+			{
+				ListEffectSource.Add(MasterBus->GetEffectPreset(Index)->GetEffectName());
+			}
+
+			IDetailCategoryBuilder& MasterBusCategoryBuilder = DetailLayout.EditCategory(TEXT("Effects (Master Bus)"));
+			MasterBusCategoryBuilder.AddCustomRow(LOCTEXT("ListMasterBusEffectsDisplayName", "Effect List"))
+				.NameContent()
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ListMasterBusEffectsDisplayName", "Effect List"))
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+				.ValueContent()
+				[
+					SNew(SBox)
+					.MinDesiredHeight(100.0f)
+					[
+						SNew(SListView<FName>)
+						.ListItemsSource(&ListEffectSource)
+						.OnGenerateRow_Lambda([](FName Item, const TSharedRef<STableViewBase>& OwnerTable)
+						{
+							return SNew(STableRow<FName>, OwnerTable)
+								[
+									SNew(STextBlock).Text(FText::FromName(Item))
+								];
+						})
+						.HeaderRow
+						(
+							SNew(SHeaderRow)
+							+ SHeaderRow::Column("EffectName").DefaultLabel(LOCTEXT("MasterBusEffectPresetNameColumnDisplayName", "Effect Preset Name"))
+						)
+					]
+				];
 		}
-	});
+	}
 }
 
 void FAtomRackDetails::OnAtomConfigChanged()
@@ -265,15 +299,17 @@ TSharedRef<IDetailCustomization> FAtomSoundfieldRackDetails::MakeInstance()
 
 void FAtomSoundfieldRackDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
-	TArray<FName> CategoryNames;
-	DetailLayout.GetCategoryNames(CategoryNames);
+	// Set Atom Rack category in first position.
+	DetailLayout.EditCategory(TEXT("Atom Rack"), LOCTEXT("AtomRackMixerDisplayName", "Atom Rack"));
+
+	// Set Sound Renderer category.
+	DetailLayout.EditCategory(TEXT("Sound Renderer"), LOCTEXT("SoundRendererMixerDisplayName", "Sound Renderer"));
 
 	// Get the master bus.
 	MasterBusHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAtomSoundfieldRack, MasterBus), UAtomRackWithParentBase::StaticClass());
 
-	// Hide master bus name.
-	TSharedPtr<IPropertyHandle> BusNameHandle = MasterBusHandle->GetChildHandle(TEXT("BusName"));
-	BusNameHandle->MarkHiddenByCustomization();
+	// Hide Bus Information category of master bus.
+	DetailLayout.HideCategory(TEXT("Atom Bus"));
 	
 	// Rename Level Mixer category of master bus and edit behavior.
 	IDetailCategoryBuilder& LevelMixerCategory = DetailLayout.EditCategory(TEXT("Level Mixer"), LOCTEXT("MasterBusLevelMixerDisplayName", "Level Mixer (Master Bus)"));
@@ -324,6 +360,9 @@ void FAtomSoundfieldRackDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLa
 	EnvelopeFollowerCategory.AddProperty(EnvelopeFollowerReleaseTimeHandle.ToSharedRef())
 		.Visibility(TAttribute<EVisibility>(this, &FAtomSoundfieldRackDetails::IsSpatializationVisible));
 
+	// Hide Mixer Output category of master bus.
+	DetailLayout.HideCategory(TEXT("Mixer Output"));
+
 	// Show only Effects category if master bus uses effects.
 	UObject* BusObject = nullptr;
 	MasterBusHandle->GetValue(BusObject);
@@ -338,17 +377,6 @@ void FAtomSoundfieldRackDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLa
 			DetailLayout.HideCategory(TEXT("Effects"));
 		}
 	}
-
-	// Keep original categories order
-	DetailLayout.SortCategories([=](const TMap<FName, IDetailCategoryBuilder*>& AllCategoryMap)
-	{
-		for (const TPair<FName, IDetailCategoryBuilder*>& Pair : AllCategoryMap)
-		{
-			const FName CategoryName = Pair.Key;
-			int32 SortOrder = CategoryNames.Find(CategoryName);
-			Pair.Value->SetSortOrder(SortOrder);
-		}
-	});
 }
 
 EVisibility FAtomSoundfieldRackDetails::IsSpatializationVisible() const

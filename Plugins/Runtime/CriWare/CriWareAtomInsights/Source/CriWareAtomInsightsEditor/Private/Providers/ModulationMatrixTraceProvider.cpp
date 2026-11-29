@@ -1,4 +1,4 @@
-﻿
+
 #include "Providers/ModulationMatrixTraceProvider.h"
 
 #include "Trace/Analyzer.h"
@@ -268,9 +268,9 @@ namespace Atom::Insights
 				Builder.RouteEvent(RouteId_Deactivate, "CriWareAtom", "ModulatingSourceDeactivate");
 			}
 
-			virtual bool OnEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
+			virtual bool OnHandleEvent(uint16 RouteId, UE::Trace::IAnalyzer::EStyle Style, const UE::Trace::IAnalyzer::FOnEventContext& Context) override
 			{
-				LLM_SCOPE_BYNAME(TEXT("AtomInsights/FModulationMatrixTraceAnalyzer"));
+				LLM_SCOPE_BYNAME(TEXT("Insights/Atom::FModulationMatrixTraceAnalyzer"));
 
 				FModulationMatrixMessages& Messages = GetProvider<FModulationMatrixTraceProvider>().TraceMessages;
 

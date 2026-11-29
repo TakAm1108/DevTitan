@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
@@ -12,6 +12,8 @@
 #include "CriWareApi.h"
 
 #include "AtomExternalComponent.generated.h"
+
+#define CRI_API CRIWARECORE_API
 
 // Forward Definitions
 class UAtomExternalComponent;
@@ -51,7 +53,7 @@ public:
 
 	UAtomExternalSound(const FObjectInitializer& ObjectInitializer);
 
-	CRIWARECORE_API void Init(UAtomExternalComponent* InExternalComponent, FAtomExternalSoundParameters& InParameters);
+	CRI_API void Init(UAtomExternalComponent* InExternalComponent, FAtomExternalSoundParameters& InParameters);
 
 	//~ Begin SoundBase Interface
 	virtual bool IsSeekable() const { return false; };
@@ -122,63 +124,63 @@ class UAtomExternalComponent
 
 public:
 
-	CRIWARECORE_API UAtomExternalComponent(const FObjectInitializer& ObjectInitializer);
+	CRI_API UAtomExternalComponent(const FObjectInitializer& ObjectInitializer);
 
 	//~ Begin USceneComponent Interface
-	CRIWARECORE_API virtual void Activate(bool bReset = false) override;
-	CRIWARECORE_API virtual void Deactivate() override;
+	CRI_API virtual void Activate(bool bReset = false) override;
+	CRI_API virtual void Deactivate() override;
 	//~ End USceneComponent Interface
 
 	//~ Begin ActorComponent Interface.
-	CRIWARECORE_API virtual void OnRegister() override;
-	CRIWARECORE_API virtual void OnUnregister() override;
-	CRIWARECORE_API virtual bool IsReadyForOwnerToAutoDestroy() const override;
-	CRIWARECORE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	CRI_API virtual void OnRegister() override;
+	CRI_API virtual void OnUnregister() override;
+	CRI_API virtual bool IsReadyForOwnerToAutoDestroy() const override;
+	CRI_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	//~ End ActorComponent Interface.
 
 		//~ Begin UObject Interface.
 #if WITH_EDITOR
-	CRIWARECORE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
-	CRIWARECORE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CRI_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
+	CRI_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-	CRIWARECORE_API virtual void PostLoad() override;
+	CRI_API virtual void PostLoad() override;
 #endif //WITH_EDITORONLY_DATA
 
-	CRIWARECORE_API virtual void Serialize(FArchive& Ar) override;
+	CRI_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	// Starts the external audio.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Sound")
-	CRIWARECORE_API void Start();
+	CRI_API virtual void Start();
 
 	// Stops the external audio.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Sound")
-	CRIWARECORE_API void Stop();
+	CRI_API void Stop();
 
 	/** Returns true if this component is currently playing. */
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Sound")
-	CRIWARECORE_API bool IsPlaying() const;
+	CRI_API bool IsPlaying() const;
 
 	/** Set a new volume multiplier */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetVolumeMultiplier(float VolumeMultiplier);
+	CRI_API void SetVolumeMultiplier(float VolumeMultiplier);
 
 	/** Sets sound send to the given Rack. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetRackSend(UAtomRackBase* Rack);
+	CRI_API void SetRackSend(UAtomRackBase* Rack);
 
 	/** Sets how much audio the sound should send to the given AudioBus (pre effect). */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetAtomBusSend(UAtomBus* Bus, float SendLevel);
+	CRI_API void SetAtomBusSend(UAtomBus* Bus, float SendLevel);
 
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound", meta = (DeprecatedFunction, DeprecationMessage = "Use the SetAtomBusSend function instead."))
-	CRIWARECORE_API void SetAtomBusSendPreEffect(UAtomBus* AtomBus, float AtomBusSendLevel) { SetAtomBusSend(AtomBus, AtomBusSendLevel); }
+	CRI_API void SetAtomBusSendPreEffect(UAtomBus* AtomBus, float AtomBusSendLevel) { SetAtomBusSend(AtomBus, AtomBusSendLevel); }
 
 	/** Sets how much audio the sound should send to the given SourceBus (pre effect). */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetSourceBusSendPreEffect(UAtomSoundSourceBus* SoundSourceBus, float SourceBusSendLevel);
+	CRI_API void SetSourceBusSendPreEffect(UAtomSoundSourceBus* SoundSourceBus, float SourceBusSendLevel);
 
 	/** Sets how much audio the sound should send to the given SourceBus (post effect). */
 	//UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
@@ -186,7 +188,7 @@ public:
 
 	/** Sets how much audio the sound should send to the given AudioBus (pre effect). */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetAudioBusSendPreEffect(UAtomAudioBus* AudioBus, float AudioBusSendLevel);
+	CRI_API void SetAudioBusSendPreEffect(UAtomAudioBus* AudioBus, float AudioBusSendLevel);
 
 	/** Sets how much audio the sound should send to the given AudioBus (post effect). */
 	//UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
@@ -194,11 +196,11 @@ public:
 
 	/** Sets whether or not the low pass filter is enabled on the audio component. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetLowPassFilterEnabled(bool InLowPassFilterEnabled);
+	CRI_API void SetLowPassFilterEnabled(bool InLowPassFilterEnabled);
 
 	/** Sets lowpass filter frequency of the audio component. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API virtual void SetLowPassFilterFrequency(float InLowPassFilterFrequency);
+	CRI_API virtual void SetLowPassFilterFrequency(float InLowPassFilterFrequency);
 
 	/**
 	 * This function allows designers to call Play on an Audio Component instance while applying a volume curve over time.
@@ -209,7 +211,7 @@ public:
 	 * @param FadeCurve The curve to use when interpolating between the old and new volume
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void FadeIn(float FadeInDuration, float FadeVolumeLevel = 1.0f, float StartTime = 0.0f, const EAtomFaderCurve FadeCurve = EAtomFaderCurve::Linear) const;
+	CRI_API void FadeIn(float FadeInDuration, float FadeVolumeLevel = 1.0f, float StartTime = 0.0f, const EAtomFaderCurve FadeCurve = EAtomFaderCurve::Linear) const;
 
 	/**
 	 * This function allows designers to call a delayed Stop on an Audio Component instance while applying a
@@ -220,7 +222,7 @@ public:
 	 * @param FadeCurve The curve to use when interpolating between the old and new volume
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void FadeOut(float FadeOutDuration, float FadeVolumeLevel, const EAtomFaderCurve FadeCurve = EAtomFaderCurve::Linear) const;
+	CRI_API void FadeOut(float FadeOutDuration, float FadeVolumeLevel, const EAtomFaderCurve FadeCurve = EAtomFaderCurve::Linear) const;
 
 	/** This function allows designers to trigger an adjustment to the sound instance's playback Volume with options for smoothly applying a curve over time.
 	 * @param AdjustVolumeDuration The length of time in which to interpolate between the initial volume and the new volume.
@@ -228,7 +230,7 @@ public:
 	 * @param FadeCurve The curve used when interpolating between the old and new volume.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void AdjustVolume(float AdjustVolumeDuration, float AdjustVolumeLevel, const EAtomFaderCurve FadeCurve = EAtomFaderCurve::Linear) const;
+	CRI_API void AdjustVolume(float AdjustVolumeDuration, float AdjustVolumeLevel, const EAtomFaderCurve FadeCurve = EAtomFaderCurve::Linear) const;
 
 	/**
 	 * Sets the routing for one of the given Synth component's Modulation Destinations.
@@ -237,7 +239,7 @@ public:
 	 * @param RoutingMethod The routing method to use for the given modulator.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound", DisplayName = "Set Modulation Routing")
-	CRIWARECORE_API void SetModulationRouting(const TSet<UAtomModulatorBase*>& Modulators, const EAtomModulationDestination Destination, const EAtomModulationRouting RoutingMethod = EAtomModulationRouting::Inherit);
+	CRI_API void SetModulationRouting(const TSet<UAtomModulatorBase*>& Modulators, const EAtomModulationDestination Destination, const EAtomModulationRouting RoutingMethod = EAtomModulationRouting::Inherit);
 
 	/**
 	 * Gets the set of currently active modulators for a given Modulation Destination.
@@ -245,13 +247,13 @@ public:
 	 * @return The set of of Modulators applied to this component for the given Destination.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Atom|Components|Sound", DisplayName = "Get Modulators")
-	CRIWARECORE_API UPARAM(DisplayName = "Modulators") TSet<UAtomModulatorBase*> GetModulators(const EAtomModulationDestination Destination);
+	CRI_API UPARAM(DisplayName = "Modulators") TSet<UAtomModulatorBase*> GetModulators(const EAtomModulationDestination Destination);
 
 	/**
 	 * Sets multiple source attenuation positions if spatialization is enabled.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetMultiplePositions(TArray<FTransform> Positions, EAtomMultiPositionType MultiPositionType);
+	CRI_API void SetMultiplePositions(TArray<FTransform> Positions, EAtomMultiPositionType MultiPositionType);
 
 	/** Modulates in realtime the desired AISAC control value.
 	 * This multiply with the base control value and with any routed modulation.
@@ -259,7 +261,7 @@ public:
 	 * @param Value The value used to modulate the base value.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components|Sound")
-	CRIWARECORE_API void SetAisacControlValue(const FAtomAisacControl& AisacControl, float Value);
+	CRI_API void SetAisacControlValue(const FAtomAisacControl& AisacControl, float Value);
 
 	/** Gets an interface that exposes extended functionnalities of the owned AtomComponent. */
 	UFUNCTION(BlueprintCallable, Category = "Atom|Components")
@@ -352,15 +354,18 @@ public:
 	uint8 bAlwaysPlay : 1;
 
 	/** Call for creating this external component from code or some other location. */
-	CRIWARECORE_API void Initialize();
+	CRI_API void Initialize();
 
 	/** Creates the Atom component if it hasn't already been created yet. This should only be used when trying to
 	 *  assign explicit settings to the AtomComponent before calling Start().
 	 */
-	CRIWARECORE_API void CreateAtomComponent();
+	CRI_API void CreateAtomComponent();
 
 	/** Retrieves this synth component's Atom component. */
-	CRIWARECORE_API UAtomComponent* GetAtomComponent();
+	CRI_API UAtomComponent* GetAtomComponent() const;
+
+	/** Retrieves this synth component's Atom component extension settings. */
+	CRI_API UAtomComponentExtensionSettings* GetAtomComponentExtensionSettings() const { return ExtensionSettings; }
 
 	/** The attack time in milliseconds for the envelope follower. Delegate callbacks can be registered to get the
 	 *  envelope value of sounds played with this Atom component.
@@ -380,15 +385,15 @@ public:
 	/** Shadow delegate for non UObject subscribers */
 	FOnAtomExternalEnvelopeValueNative OnAtomSoundEnvelopeValueNative;
 
-	CRIWARECORE_API void OnAtomComponentEnvelopeValue(const UAtomComponent* AtomComponent, const UAtomSoundBase* Sound, const float EnvelopeValue);
+	CRI_API void OnAtomComponentEnvelopeValue(const UAtomComponent* AtomComponent, const UAtomSoundBase* Sound, const float EnvelopeValue);
 
 	// Adds and removes audio buffer listener
-	//AUDIOMIXER_API void AddAudioBufferListener(IAudioBufferListener* InAudioBufferListener);
-	//AUDIOMIXER_API void RemoveAudioBufferListener(IAudioBufferListener* InAudioBufferListener);
+	//CRI_API void AddAudioBufferListener(IAudioBufferListener* InAudioBufferListener);
+	//CRI_API void RemoveAudioBufferListener(IAudioBufferListener* InAudioBufferListener);
 
-	CRIWARECORE_API virtual UAtomSoundClass* GetSoundClass();
+	CRI_API virtual UAtomSoundClass* GetSoundClass();
 
-	CRIWARECORE_API virtual void BeginDestroy() override;
+	CRI_API virtual void BeginDestroy() override;
 
 protected:
 
@@ -396,7 +401,7 @@ protected:
 	virtual bool Init(FAtomExternalSoundParameters& OutExternalSoundParams) { return true; }
 
 	// Gets the Atom runtime associated with this external component
-	CRIWARECORE_API FAtomRuntime* GetAtomRuntime() const;
+	CRI_API FAtomRuntime* GetAtomRuntime() const;
 
 private:
 
@@ -423,3 +428,5 @@ private:
 
 	friend class UAtomExternalSound;
 };
+
+#undef CRI_API

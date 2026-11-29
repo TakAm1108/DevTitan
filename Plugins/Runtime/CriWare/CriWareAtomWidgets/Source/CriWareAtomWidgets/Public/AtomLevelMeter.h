@@ -25,36 +25,6 @@
 
 #define CRI_API CRIWAREATOMWIDGETS_API
 
-USTRUCT(BlueprintType)
-struct FAtomLevelMeterDefaultColorStyle : public FSlateWidgetStyle
-{
-	GENERATED_USTRUCT_BODY()
-
-public:
-	static CRI_API const FName TypeName;
-	virtual const FName GetTypeName() const override { return TypeName; };
-
-	static CRI_API const FAtomLevelMeterDefaultColorStyle& GetDefault();
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
-	FLinearColor MeterBackgroundColor = FLinearColor(0.031f, 0.031f, 0.031f, 1.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
-	FLinearColor MeterValueColor = FLinearColor(0.025719f, 0.208333f, 0.069907f, 1.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
-	FLinearColor MeterPeakColor = FLinearColor(0.24349f, 0.708333f, 0.357002f, 1.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
-	FLinearColor MeterClippingColor = FLinearColor(1.0f, 0.0f, 0.112334f, 1.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
-	FLinearColor MeterScaleColor = FLinearColor(0.017642f, 0.017642f, 0.017642f, 1.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
-	FLinearColor MeterScaleLabelColor = FLinearColor(0.442708f, 0.442708f, 0.442708f, 1.0f);
-};
-
 /**
  * An hybrid audio meter widget that can use ADX level meter or audio meter.
  *

@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -6,11 +6,11 @@
  *
  * Library  : CRI Atom
  * Module   : Library User's Header for WASAPI
- * File     : cri_atom_wasapi.h
+ * File     : cri_le_atom_wasapi.h
  *
  ****************************************************************************/
 /*!
- *	\file		cri_atom_wasapi.h
+ *	\file		cri_le_atom_wasapi.h
  */
 
 /* 多重定義防止					*/
@@ -565,6 +565,8 @@ void CRIAPI criAtom_SetDeviceUpdateCallback_WASAPI(CriAtomDeviceUpdateCbFunc_WAS
  * \par 備考:
  * 現行のライブラリでは、スペーシャルオーディオ機能はデフォルトで有効です。<br>
  * そのため、スペーシャルオーディオ機能を無効にしたい場合を除き、本関数を明示的に呼び出す必要はありません。<br>
+ * \attention
+ * 本関数はライブラリ初期化前に使用する必要があります。<br>
  */
 void CRIAPI criAtom_SetSpatialAudioEnabled_WASAPI(CriAtomSoundRendererType type, CriBool sw);
 
@@ -588,8 +590,20 @@ CriBool CRIAPI criAtom_IsSpatialAudioEnabled_WASAPI(CriAtomSoundRendererType typ
  * この関数を実行した後、CRIATOM_SOUND_RENDERER_HAPTIC を使用してハプティクス出力用のASRラックを作成できます。
  */
 void CRIAPI criAtom_SetHapticDeviceId_WASAPI(LPCWSTR device_id, CriAtomHapticDeviceType_WASAPI device_type);
-#endif
 
+/*JP
+ * \brief 仮想サイドスピーカー出力の有効化
+ * \ingroup ATOMLIB_WASAPI
+ * \par 説明:
+ * スペーシャルオーディオ機能を使用時、サイドスピーカーの代わりにリアスピーカーが存在する5.1ch構成において、
+ * サイドスピーカー出力をフロントスピーカーとリアスピーカーを用いて仮想的に表現します。
+ * 仮想サイドスピーカー出力を無効化する場合、サイドスピーカー出力は全てリアスピーカーから出力されます。
+ * \par 備考:
+ * 現行のライブラリでは、仮想サイドスピーカー出力はデフォルトで無効化されています。<br>
+ * 本機能を有効化したい場合、 CRI_TRUE を指定して実行してください。
+ */
+void CRIAPI criAtom_SetVirtualSideSpeakerEnabled_WASAPI(CriBool is_enable);
+#endif
 /*==========================================================================
  *      CRI AtomEx API
  *=========================================================================*/
@@ -673,6 +687,40 @@ void CRIAPI criAtomEx_Initialize_WASAPI(
  * \sa criAtomEx_Initialize_WASAPI
  */
 void CRIAPI criAtomEx_Finalize_WASAPI(void);
+
+/*==========================================================================
+ *      CRI AtomEx ASR Rack API
+ *=========================================================================*/
+/*JP
+ * \brief デバイスIDの設定
+ * \ingroup ATOMLIB_WASAPI
+ * \param[in]   rack_id     ASRラックID
+ * \param[in]   bus_name    設定対象のバス名
+ * \param[in]   device_id   デバイスID
+ * \par 説明:
+ * ASRラックから音声を出力する先のデバイスIDを設定します。
+ * サウンドデバイスのIDは IMMDevice::GetId 等で取得する必要があります。<br>
+ * NULLを指定するとデフォルトデバイスから出力されます。<br>
+ */
+void CRIAPI criAtomExAsrRack_SetDeviceId_WASAPI(
+	CriAtomExAsrRackId rack_id, const CriChar8* bus_name, LPWSTR device_id);
+
+#if defined(XPT_TGT_PC)
+/*JP
+ * \brief デバイスIDの設定
+ * \ingroup ATOMLIB_WASAPI
+ * \param[in]   rack_id     ASRラックID
+ * \param[in]   bus_name    設定対象のバス名
+ * \param[in]   device_id   デバイスID
+ * \param[in]	device_type	ハプティクスデバイスタイプ
+ * \par 説明:
+ * ASRラックのハプティクスデバイスIDとそのタイプを指定します。<br>
+ * ハプティクスデバイスのIDは IMMDevice::GetId 等で取得する必要があります。<br>
+ * NULLを指定するとデバイスの指定が無効になります。<br>
+ */
+void CRIAPI criAtomExAsrRack_SetHapticDeviceId_WASAPI(
+	CriSint32 rack_id, const CriChar8* bus_name, LPCWSTR device_id, CriAtomHapticDeviceType_WASAPI device_type);
+#endif
 
 #ifdef __cplusplus
 }

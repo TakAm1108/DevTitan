@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2025 CRI Middleware co., ltd. All Rights reserved.
+// Copyright (c) 2025 CRI Middleware co., ltd. All Rights reserved.
 
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
@@ -301,7 +301,7 @@ static FString OutputLibVersionsAsDumpTable(const TSortedMap<FVerStr, TArray<FVe
 		}
 	}
 
-	FStringBuilderBase Builder;
+	TStringBuilder<2048> Builder;
 	for (const auto& Pair : LibVersions)
 	{
 		Builder.Appendf(TEXT("[%s] %s bytes\n"), *Pair.Key.LibName, *FString::FormatAsNumber(Pair.Key.LibSize));

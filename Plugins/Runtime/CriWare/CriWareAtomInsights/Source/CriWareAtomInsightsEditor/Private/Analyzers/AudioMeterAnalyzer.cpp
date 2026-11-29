@@ -1,4 +1,4 @@
-﻿
+
 #include "AudioMeterAnalyzer.h"
 
 #include "Atom/AtomRuntime.h"
@@ -17,7 +17,7 @@ namespace Atom::Insights
 		{
 			using namespace ::Atom;
 
-			const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+			const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 			const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 
 			if (const FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
@@ -38,7 +38,7 @@ namespace Atom::Insights
 		{
 			using namespace ::Atom;
 
-			const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+			const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 			const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 
 			if (const FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
@@ -76,7 +76,7 @@ namespace Atom::Insights
 			return;
 		}
 
-		const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+		const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 		const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 		const FAtomRuntime* AtomRuntime = AtomRuntimeManager->GetAtomRuntimeRaw(AtomRuntimeID);
 		if (!AtomRuntime)
@@ -98,7 +98,7 @@ namespace Atom::Insights
 			return;
 		}
 
-		const FCriWareAtomInsightsEditorModule AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
+		const FCriWareAtomInsightsEditorModule& AtomInsightsEditorModule = FCriWareAtomInsightsEditorModule::GetChecked();
 		const FAtomRuntimeId AtomRuntimeID = AtomInsightsEditorModule.GetRuntimeID();
 		const FAtomRuntime* AtomRuntime = AtomRuntimeManager->GetAtomRuntimeRaw(AtomRuntimeID);
 		if (!AtomRuntime)

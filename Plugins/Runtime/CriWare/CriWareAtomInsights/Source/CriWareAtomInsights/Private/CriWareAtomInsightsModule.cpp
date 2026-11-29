@@ -1,4 +1,4 @@
-﻿
+
 #include "CriWareAtomInsightsModule.h"
 
 #include "Features/IModularFeatures.h"
@@ -9,14 +9,23 @@
 #include "UObject/NameTypes.h"
 
 #include "CriWareAtomInsightsLog.h"
+#include "AtomAssetEditorCommands.h"
 #include "AtomInsightsDashboardAssetCommands.h"
 #include "AtomInsightsDashboardFactory.h"
 #include "AtomInsightsTraceModule.h"
+#include "CriWareAtomInsightsSettings.h"
 
 #if !WITH_EDITOR
 #include "AtomInsightsComponent.h"
+#include "Views/AtomEventLogDashboardViewFactory.h"
+#include "Views/AtomSignalFlowDashboardViewFactory.h"
+#include "Views/AudioBusDashboardViewFactory.h"
+#include "Views/AudioMetersPanelDashboardViewFactory.h"
+#include "Views/OutputMeterDashboardViewFactory.h"
 #include "Views/SoundDashboardViewFactory.h"
-#include "Views/MixerSourceDashboardViewFactory.h"
+#include "Views/SoundPlotsDashboardViewFactory.h"
+#include "Views/SpatialVisualizerDashboardViewFactory.h"
+#include "Views/SubmixDashboardViewFactory.h"
 #include "Views/VirtualLoopDashboardViewFactory.h"
 #endif // !WITH_EDITOR
 
@@ -25,9 +34,14 @@ DEFINE_LOG_CATEGORY(LogCriWareAtomInsights);
 
 void FCriWareAtomInsightsModule::StartupModule()
 {
-	// Don't run providers in cook commandlet to avoid additional, unnecessary overhead as audio insights is dormant.
+	// Don't run providers in cook commandlet to avoid additional, unnecessary overhead as Atom insights is dormant.
 	if (!IsRunningCommandlet())
 	{
+#if WITH_EDITOR
+		// Re-load settings from engine-wide config so they persist across projects
+		GetMutableDefault<UCriWareAtomInsightsSettings>()->LoadConfig(nullptr, *UCriWareAtomInsightsSettings::GetAtomInsightsConfigFilename());
+#endif
+
 		TraceModule = MakeUnique<Atom::Insights::FTraceModule>();
 		//RewindDebuggerExtension = MakeUnique<FRewindDebugger>();
 
@@ -38,17 +52,36 @@ void FCriWareAtomInsightsModule::StartupModule()
 
 		Atom::Insights::FDashboardAssetCommands::Register();
 
+		CacheManager = MakeUnique<Atom::Insights::FAtomInsightsCacheManager>();
+
+#if WITH_EDITOR
+		Atom::Insights::FAtomAssetEditorCommands::Register();
+#endif // WITH_EDITOR
+
 #if !WITH_EDITOR
 		IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AtomInsightsTimingViewExtender);
-
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FSoundDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FMixerSourceDashboardViewFactory>());
-		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FVirtualLoopDashboardViewFactory>());
 
 		AtomInsightsComponent = Atom::Insights::FAtomInsightsComponent::CreateInstance();
 
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 		UnrealInsightsModule.RegisterComponent(AtomInsightsComponent);
+
+		TSharedRef<Atom::Insights::FSoundDashboardViewFactory> SoundsDashboard = MakeShared<Atom::Insights::FSoundDashboardViewFactory>();
+		TSharedRef<Atom::Insights::FSoundPlotsDashboardViewFactory> PlotsDashboard = MakeShared<Atom::Insights::FSoundPlotsDashboardViewFactory>();
+		TSharedRef<Atom::Insights::FSubmixDashboardViewFactory> SubmixDashboard = MakeShared<Atom::Insights::FSubmixDashboardViewFactory>();
+
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAtomEventLogDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(SoundsDashboard);
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FVirtualLoopDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(PlotsDashboard);
+		DashboardFactory->RegisterViewFactory(SubmixDashboard);
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAudioBusDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAudioMetersPanelDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FOutputMeterDashboardViewFactory>(SubmixDashboard));
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FAtomSignalFlowDashboardViewFactory>());
+		DashboardFactory->RegisterViewFactory(MakeShared<Atom::Insights::FSpatialVisualizerDashboardViewFactory>());
+
+		PlotsDashboard->InitPlots(SoundsDashboard);
 #endif // !WITH_EDITOR
 
 		FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this]
@@ -83,7 +116,16 @@ void FCriWareAtomInsightsModule::ShutdownModule()
 		DashboardFactory.Reset();
 
 		IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
+		TraceModule.Reset();
+
 		//IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
+		//RewindDebuggerExtension.Reset();
+
+		CacheManager.Reset();
+
+#if WITH_EDITOR
+		Atom::Insights::FAtomAssetEditorCommands::Unregister();
+#endif // WITH_EDITOR
 	}
 }
 
@@ -131,6 +173,18 @@ IAtomInsightsTraceModule& FCriWareAtomInsightsModule::GetTraceModule()
 {
 	return *TraceModule;
 }
+
+Atom::Insights::FAtomInsightsCacheManager& FCriWareAtomInsightsModule::GetCacheManager()
+{
+	return *CacheManager;
+}
+
+#if WITH_EDITOR
+Atom::Insights::FAtomInsightsDetailsSelectionManager& FCriWareAtomInsightsModule::GetDetailsSelectionManager()
+{
+	return DetailsSelectionManager;
+}
+#endif // WITH_EDITOR
 
 TSharedRef<SDockTab> FCriWareAtomInsightsModule::CreateDashboardTabWidget(const FSpawnTabArgs& Args)
 {

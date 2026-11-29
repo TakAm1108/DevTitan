@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -74,7 +74,14 @@ UObject* UAtomConfigFactory::FactoryCreateBinary(
 
 	// Copy binary to AtomConfig raw data
 	AtomConfig->RawData.Lock(LOCK_READ_WRITE);
-	void* LockedData = AtomConfig->RawData.Realloc(BufferEnd - Buffer);
+
+	int32 AcfSize = BufferEnd - Buffer;
+#if CRIWARE_USE_ATOM_MONITOR
+	// Add extra size for registration
+	AcfSize += FCriWareApi::criAtomEx_GetExtraWorkSizeForRegisterAcfData();
+#endif
+
+	void* LockedData = AtomConfig->RawData.Realloc(AcfSize);
 	if (LockedData)
 	{
 		FMemory::Memcpy(LockedData, Buffer, BufferEnd - Buffer);
@@ -146,7 +153,7 @@ UObject* UAtomConfigFactory::FactoryCreateBinary(
 
 			// Overwrite plugin settings
 			Settings->AtomConfig = FSoftObjectPath(AtomConfig);
-			Settings->SaveConfig(CPF_Config, *Settings->GetDefaultConfigFilename());
+			Settings->TryUpdateDefaultConfigFile();
 
 			// Register to current CriWare library
 			if (!GCriWare->SetAtomConfiguration(AtomConfig))

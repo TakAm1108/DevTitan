@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -125,7 +125,13 @@ void UAtomSoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& Prope
 
 	if (PropertyChangedEvent.Property)
 	{
-		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UAtomSoundClass, ChildClasses))
+		static const FName NAME_ChildClasses = GET_MEMBER_NAME_CHECKED(UAtomSoundClass, ChildClasses);
+		static const FName NAME_ParentClass = GET_MEMBER_NAME_CHECKED(UAtomSoundClass, ParentClass);
+		//static const FName NAME_Properties = GET_MEMBER_NAME_CHECKED(FAtomSoundClassProperties, LoadingBehavior);
+		static const FName NAME_AttenuationDistanceScale = GET_MEMBER_NAME_CHECKED(FAtomSoundClassProperties, AttenuationDistanceScale);
+		static const FName NAME_AdditionalAisacPatches = GET_MEMBER_NAME_CHECKED(FAtomAisacModulationDefaultSettings, AdditionalAisacPatches);
+
+		if (PropertyChangedEvent.GetPropertyName() == NAME_ChildClasses)
 		{
 			// Find child that was changed/added
 			for (int32 ChildIndex = 0; ChildIndex < ChildClasses.Num(); ChildIndex++)
@@ -163,7 +169,7 @@ void UAtomSoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& Prope
 
 			RefreshAllGraphs(false);
 		}
-		else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UAtomSoundClass, ParentClass))
+		else if (PropertyChangedEvent.GetPropertyName() == NAME_ParentClass)
 		{
 			// Add this sound class to the parent class if it's not already added
 			if (ParentClass)
@@ -188,7 +194,7 @@ void UAtomSoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& Prope
 			Modify();
 			RefreshAllGraphs(false);
 		}
-		/*else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FAtomSoundClassProperties, AttenuationDistanceScale))
+		/*else if (PropertyChangedEvent.GetPropertyName() == NAME_Properties)
 		{
 			// Until we can check FAtomSoundClassProperties during USoundWave::Serialize, we can't support ForceInline here.
 			if (Properties.LoadingBehavior == EAtomSoundWaveLoadingBehavior::ForceInline)
@@ -200,8 +206,8 @@ void UAtomSoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& Prope
 
 				Properties.LoadingBehavior = BackupLoadingBehavior;
 			}
-		}
-		else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FAtomSoundClassProperties, LoadingBehavior))
+		}*/
+		else if (PropertyChangedEvent.GetPropertyName() == NAME_AttenuationDistanceScale)
 		{
 			if (FAtomRuntimeManager* AtomRuntimeManager = FAtomRuntimeManager::Get())
 			{
@@ -210,8 +216,8 @@ void UAtomSoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& Prope
 					InRuntime->SetSoundClassDistanceScale(this, Properties.AttenuationDistanceScale, 0.2f);
 				});
 			}
-		}*/
-		else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FAtomAisacModulationDefaultSettings, AdditionalAisacPatches))
+		}
+		else if (PropertyChangedEvent.GetPropertyName() == NAME_AdditionalAisacPatches)
 		{
 			for (auto AisacPatch : Properties.ModulationSettings.AisacModulations.AdditionalAisacPatches)
 			{

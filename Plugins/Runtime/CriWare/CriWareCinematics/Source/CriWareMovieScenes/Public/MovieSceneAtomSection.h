@@ -1,4 +1,4 @@
-﻿/****************************************************************************
+/****************************************************************************
  *
  * CRI Middleware SDK
  *
@@ -22,11 +22,15 @@
 #include "Channels/MovieSceneStringChannel.h"
 #include "Sections/MovieSceneActorReferenceSection.h"
 #include "Sections/MovieSceneParameterSection.h"
+#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "Atom/AtomComponent.h"
 #include "Atom/AtomAttenuation.h"
 
 #include "MovieSceneAtomSection.generated.h"
+
+#define CRI_API CRIWAREMOVIESCENES_API
 
 // Forward Definitions
 class UAtomSoundBase;
@@ -46,7 +50,7 @@ struct FAisacControlAndCurve
 	{}
 
 	/** Creates a new FScalarParameterNameAndCurve for a specific scalar parameter. */
-	CRIWAREMOVIESCENES_API FAisacControlAndCurve(const FAtomAisacControl& InAisacControl);
+	CRI_API FAisacControlAndCurve(const FAtomAisacControl& InAisacControl);
 
 	/** The AISAC control which is being animated. */
 	UPROPERTY()
@@ -69,11 +73,11 @@ class UMovieSceneAtomSection
 
 public:
 
-	CRIWAREMOVIESCENES_API UMovieSceneAtomSection(const FObjectInitializer& ObjectInitializer);
+	CRI_API UMovieSceneAtomSection(const FObjectInitializer& ObjectInitializer);
 
 	/** Sets this section's sound */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	CRIWAREMOVIESCENES_API void SetSound(class UAtomSoundBase* InSound);
+	CRI_API void SetSound(class UAtomSoundBase* InSound);
 
 	/** Gets the sound for this section */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
@@ -175,21 +179,25 @@ public:
 	/**
 	 * @return The attach actor data
 	 */
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 8
+	const FMovieSceneActorReferenceChannel& GetAttachActorData() const { return AttachActorData; }
+#else
 	const FMovieSceneActorReferenceData& GetAttachActorData() const { return AttachActorData; }
+#endif
 
 	/*
 	 * @return The attach component given the bound actor and the actor attach key with the component and socket names
 	 */
-	CRIWAREMOVIESCENES_API USceneComponent* GetAttachComponent(const AActor* InParentActor, const FMovieSceneActorReferenceKey& Key) const;
+	CRI_API USceneComponent* GetAttachComponent(const AActor* InParentActor, const FMovieSceneActorReferenceKey& Key) const;
 
 	/** */
-	CRIWAREMOVIESCENES_API TSubclassOf<UAtomComponent> GetAtomComponentClass() const { return AtomComponentClass; }
+	CRI_API TSubclassOf<UAtomComponent> GetAtomComponentClass() const { return AtomComponentClass; }
 
 	/** */
-	CRIWAREMOVIESCENES_API UAtomComponentExtensionSettings* GetAtomComponentExtensionSettings() const { return ExtensionSettings; }
+	CRI_API UAtomComponentExtensionSettings* GetAtomComponentExtensionSettings() const { return ExtensionSettings; }
 
 	/** ~UObject interface */
-	CRIWAREMOVIESCENES_API virtual void PostLoad() override;
+	CRI_API virtual void PostLoad() override;
 
 	/** Called when subtitles are sent to the SubtitleManager.  Set this delegate if you want to hijack the subtitles for other purposes */
 	/*
@@ -238,8 +246,8 @@ public:
 	int32 GetBlockIndex() const { return FirstBlockIndex; }
 
 	/** Gets the animated Aisac controls and their associated curves. */
-	CRIWAREMOVIESCENES_API TArray<FAisacControlAndCurve>& GetAisacControlsAndCurves();
-	CRIWAREMOVIESCENES_API const TArray<FAisacControlAndCurve>& GetAisacControlsAndCurves() const;
+	CRI_API TArray<FAisacControlAndCurve>& GetAisacControlsAndCurves();
+	CRI_API const TArray<FAisacControlAndCurve>& GetAisacControlsAndCurves() const;
 
 	/** Overloads for each input type, const */
 	void ForEachInput(TFunction<void(FName, const FMovieSceneBoolChannel&)> InFunction) const { ForEachInternal(InFunction, Inputs_Bool); }
@@ -248,27 +256,28 @@ public:
 	void ForEachInput(TFunction<void(FName, const FMovieSceneFloatChannel&)> InFunction) const { ForEachInternal(InFunction, Inputs_Float); }
 	//void ForEachInput(TFunction<void(FName, const FMovieSceneAtomTriggerChannel&)> InFunction) const { ForEachInternal(InFunction, Inputs_Trigger); }
 
-	CRIWAREMOVIESCENES_API void AddAisacChannel(const FAtomAisacControl& AisacControl);
-	CRIWAREMOVIESCENES_API bool DeleteAisacChannel(FName AisacControlName);
+	CRI_API void AddAisacChannel(const FAtomAisacControl& AisacControl);
+	CRI_API bool DeleteAisacChannel(FName AisacControlName);
 
 public:
 
 	//~ MovieSceneSection interface
-	CRIWAREMOVIESCENES_API virtual TOptional<TRange<FFrameNumber>> GetAutoSizeRange() const override;
-	CRIWAREMOVIESCENES_API virtual void TrimSection(FQualifiedFrameTime TrimTime, bool bTrimLeft, bool bDeleteKeys) override;
-	CRIWAREMOVIESCENES_API virtual UMovieSceneSection* SplitSection(FQualifiedFrameTime SplitTime, bool bDeleteKeys) override;
-	CRIWAREMOVIESCENES_API virtual TOptional<FFrameTime> GetOffsetTime() const override;
-	CRIWAREMOVIESCENES_API virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) override;
-	CRIWAREMOVIESCENES_API virtual void PostEditImport() override;
-	CRIWAREMOVIESCENES_API virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
+	CRI_API virtual TOptional<TRange<FFrameNumber>> GetAutoSizeRange() const override;
+	CRI_API virtual void TrimSection(FQualifiedFrameTime TrimTime, bool bTrimLeft, bool bDeleteKeys) override;
+	CRI_API virtual UMovieSceneSection* SplitSection(FQualifiedFrameTime SplitTime, bool bDeleteKeys) override;
+	CRI_API virtual TOptional<FFrameTime> GetOffsetTime() const override;
+	CRI_API virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) override;
+	CRI_API virtual void PostEditImport() override;
+	CRI_API virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
 
 	//~ IMovieSceneEntityProvider interface
-	CRIWAREMOVIESCENES_API virtual bool PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder) override;
-	CRIWAREMOVIESCENES_API virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
+	CRI_API virtual bool PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder) override;
+	CRI_API virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
+	// ~ Object interface
 #if WITH_EDITOR
-	CRIWAREMOVIESCENES_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
-	CRIWAREMOVIESCENES_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CRI_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
+	CRI_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 private:
@@ -286,7 +295,7 @@ private:
 		}
 	}
 
-	// CRIWAREMOVIESCENES_API void SetupSoundInputParameters(USoundBase* InSoundBase);
+	// CRI_API void SetupSoundInputParameters(USoundBase* InSoundBase);
 
 	/** The sound cue or wave that this section plays. */
 	UPROPERTY(EditAnywhere, Category = "Atom")
@@ -324,8 +333,13 @@ private:
 	//UPROPERTY()
 	//TMap<FName, FMovieSceneAtomTriggerChannel> Inputs_Trigger;
 
+#if UE_VERSION_OLDER_THAN(5, 8, 0)
 	UPROPERTY()
 	FMovieSceneActorReferenceData AttachActorData;
+#else
+	UPROPERTY()
+	FMovieSceneActorReferenceChannel AttachActorData;
+#endif
 
 	/** The scalar parameter names and their associated curves. */
 	UPROPERTY()
@@ -380,3 +394,5 @@ private:
 	bool bContinueSoundWhenSequenceIsEnd_DEPRECATED;
 #endif
 };
+
+#undef CRI_API
