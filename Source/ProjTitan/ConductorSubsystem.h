@@ -60,6 +60,9 @@ private:
 	uint32 PlaybackId = 0xFFFFFFFF; // –³Œø’l
 
 	double SongTime = 0.0;
+	double AudioTime = 0.0;
+	double SmoothedTime = 0.0;
+	double LastRealTime = 0.0;
 	int64 LastSamples = 0;
 	int32 LogFrameCounter = 0;
 };

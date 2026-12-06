@@ -170,19 +170,42 @@ void UConductorSubsystem::UpdatePlayback(float DeltaTime)
 		return;
 	}
 
+	const double Now = FPlatformTime::Seconds(); // 実時間(秒)
+	AudioTime = static_cast<double>(Samples) / static_cast<double>(Rate);
+
+	const double PrevSmoothed = SmoothedTime;
+	if (State != EConductorState::Playing)
+	{
+		// 最初の1回目: そのまま採用する
+		SmoothedTime = AudioTime;
+	}
+	else
+	{
+		// 実時間の経過ぶん進めた予測値と、音声の値との差を少しずつ埋める
+		const double Estimated = SmoothedTime + (Now - LastRealTime);
+		const double Error = AudioTime - Estimated;
+		if (FMath::Abs(Error) > 0.05)
+		{
+			SmoothedTime = AudioTime; // 大きくずれたら一気に合わせる
+		}
+		else
+		{
+			SmoothedTime = Estimated + Error * 0.1;
+		}
+	}
+	LastRealTime = Now;
 	State = EConductorState::Playing;
-	SongTime = static_cast<double>(Samples) / static_cast<double>(Rate);
+	SongTime = SmoothedTime;
 
 	// 確認用ログ: 最初の60フレームは毎フレーム、その後は60フレームに1回
 	++LogFrameCounter;
 	if (LogFrameCounter <= 60 || LogFrameCounter % 60 == 0)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Conductor: frame=%d dt=%.4f samples=%lld (+%lld) rate=%d time=%.6f"),
-			LogFrameCounter, DeltaTime,
-			static_cast<int64>(Samples), static_cast<int64>(Samples) - LastSamples,
-			static_cast<int32>(Rate), SongTime);
+		UE_LOG(LogTemp, Warning, TEXT("Conductor: frame=%d dt_ms=%.2f raw=%.4f smooth=%.4f diff_ms=%.2f step_ms=%.2f"),
+			LogFrameCounter, DeltaTime * 1000.0,
+			AudioTime, SmoothedTime, (SmoothedTime - AudioTime) * 1000.0,
+			(SmoothedTime - PrevSmoothed) * 1000.0);
 	}
-	LastSamples = static_cast<int64>(Samples);
 }
 
 void UConductorSubsystem::Stop()
@@ -210,6 +233,8 @@ void UConductorSubsystem::Stop()
 	PendingCueSheet = nullptr;
 	State = EConductorState::Idle;
 	SongTime = 0.0;
+	SmoothedTime = 0.0;
+	LastRealTime = 0.0;
 	LastSamples = 0;
 	LogFrameCounter = 0;
 }
