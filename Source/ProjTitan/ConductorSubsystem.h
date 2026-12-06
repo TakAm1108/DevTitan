@@ -1,19 +1,19 @@
-#pragma once
+ï»¿#pragma once
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "ConductorSubsystem.generated.h"
 
 class UAtomCueSheet;
-struct CriAtomExPlayerTag; // CRIWARE‚ÌƒvƒŒ[ƒ„[(’†g‚Í.cpp‚Å‚¾‚¯g‚¤)
+struct CriAtomExPlayerTag; // CRIWAREã®ãƒ—ãƒ¬ãƒ¼ãƒ¤ãƒ¼(ä¸­èº«ã¯.cppã§ã ã‘ä½¿ã†)
 struct CriAtomExVoicePoolTag;
 
 enum class EConductorState : uint8
 {
-	Idle,     // ‰½‚à‚µ‚Ä‚¢‚È‚¢
-	Loading,  // Cue Sheet‚Ì“Ç‚İ‚İ‘Ò‚¿
-	Starting, // Ä¶‚ğn‚ß‚½BPLAYING‚É‚È‚é‚Ì‚ğ‘Ò‚Á‚Ä‚¢‚é
-	Playing   // Ä¶’†(‚ªæ‚ê‚é)
+	Idle,     // ä½•ã‚‚ã—ã¦ã„ãªã„
+	Loading,  // Cue Sheetã®èª­ã¿è¾¼ã¿å¾…ã¡
+	Starting, // å†ç”Ÿã‚’å§‹ã‚ãŸã€‚PLAYINGã«ãªã‚‹ã®ã‚’å¾…ã£ã¦ã„ã‚‹
+	Playing   // å†ç”Ÿä¸­(æ™‚åˆ»ãŒå–ã‚Œã‚‹)
 };
 
 UCLASS()
@@ -26,7 +26,7 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	// –ˆƒtƒŒ[ƒ€ŒÄ‚Î‚ê‚é
+	// æ¯ãƒ•ãƒ¬ãƒ¼ãƒ å‘¼ã°ã‚Œã‚‹
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
@@ -39,7 +39,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Conductor")
 	void Stop();
 
-	// ‹È‚ÌŒ»İ(•b)BÄ¶’†‚Å‚È‚¯‚ê‚Î0
+	// æ›²ã®ç¾åœ¨æ™‚åˆ»(ç§’)ã€‚å†ç”Ÿä¸­ã§ãªã‘ã‚Œã°0
 	UFUNCTION(BlueprintPure, Category = "Conductor")
 	double GetSongTime() const;
 
@@ -49,7 +49,7 @@ private:
 
 	EConductorState State = EConductorState::Idle;
 
-	// “Ç‚İ‚İŠ®—¹‚Ü‚Å•Û‚·‚éCue Sheet(GC‚ÉÁ‚³‚ê‚È‚¢‚æ‚¤UPROPERTY)
+	// èª­ã¿è¾¼ã¿å®Œäº†ã¾ã§ä¿æŒã™ã‚‹Cue Sheet(GCã«æ¶ˆã•ã‚Œãªã„ã‚ˆã†UPROPERTY)
 	UPROPERTY()
 	TObjectPtr<UAtomCueSheet> PendingCueSheet;
 	int32 PendingCueId = 0;
@@ -57,7 +57,7 @@ private:
 
 	CriAtomExPlayerTag* ExPlayer = nullptr;
 	CriAtomExVoicePoolTag* VoicePool = nullptr;
-	uint32 PlaybackId = 0xFFFFFFFF; // –³Œø’l
+	uint32 PlaybackId = 0xFFFFFFFF; // ç„¡åŠ¹å€¤
 
 	double SongTime = 0.0;
 	double AudioTime = 0.0;

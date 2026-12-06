@@ -1,4 +1,4 @@
-#include "ConductorSubsystem.h"
+ï»¿#include "ConductorSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "CriWareApi.h"
@@ -69,7 +69,7 @@ void UConductorSubsystem::Play(UAtomCueSheet* CueSheet, int32 CueId)
 
 	if (!CueSheet->IsLoaded())
 	{
-		CueSheet->RetainResource(); // ”ñ“¯Šúƒ[ƒhŠJn
+		CueSheet->RetainResource(); // éåŒæœŸãƒ­ãƒ¼ãƒ‰é–‹å§‹
 		bRetainedCueSheet = true;
 	}
 
@@ -79,7 +79,7 @@ void UConductorSubsystem::Play(UAtomCueSheet* CueSheet, int32 CueId)
 
 void UConductorSubsystem::StartPlayback()
 {
-	// ƒvƒ‰ƒOƒCƒ““à•”‚Æ“¯‚¶è‡‚ÅACBƒnƒ“ƒhƒ‹‚ğæ‚èo‚·
+	// ãƒ—ãƒ©ã‚°ã‚¤ãƒ³å†…éƒ¨ã¨åŒã˜æ‰‹é †ã§ACBãƒãƒ³ãƒ‰ãƒ«ã‚’å–ã‚Šå‡ºã™
 	auto Resource = PendingCueSheet->AtomResource.GetResource();
 	FAtomCueSheetResource* CueSheetResource = nullptr;
 	if (Resource)
@@ -101,7 +101,7 @@ void UConductorSubsystem::StartPlayback()
 		return;
 	}
 
-	// ‚±‚Ì‹Èê—p‚Ìƒ{ƒCƒXƒv[ƒ‹(‰¹‚ğ–Â‚ç‚·˜g)‚ğì‚éB”Ô†‚Íƒvƒ‰ƒOƒCƒ“‚Æ”í‚ç‚È‚¢’l‚É‚·‚é
+	// ã“ã®æ›²å°‚ç”¨ã®ãƒœã‚¤ã‚¹ãƒ—ãƒ¼ãƒ«(éŸ³ã‚’é³´ã‚‰ã™æ )ã‚’ä½œã‚‹ã€‚ç•ªå·ã¯ãƒ—ãƒ©ã‚°ã‚¤ãƒ³ã¨è¢«ã‚‰ãªã„å€¤ã«ã™ã‚‹
 	constexpr uint32 ConductorVoicePoolId = 9001;
 	if (VoicePool == nullptr)
 	{
@@ -121,7 +121,7 @@ void UConductorSubsystem::StartPlayback()
 		}
 	}
 
-	// ©•ªê—p‚ÌAtomExƒvƒŒ[ƒ„[‚ğì‚é
+	// è‡ªåˆ†å°‚ç”¨ã®AtomExãƒ—ãƒ¬ãƒ¼ãƒ¤ãƒ¼ã‚’ä½œã‚‹
 	CriAtomExPlayerConfig Config;
 	criAtomExPlayer_SetDefaultConfig(&Config);
 	CriAtomExPlayerHn Player = FCriWareApi::criAtomExPlayer_Create(&Config, nullptr, 0);
@@ -160,7 +160,7 @@ void UConductorSubsystem::UpdatePlayback(float DeltaTime)
 	}
 	if (Status != CRIATOMEXPLAYBACK_STATUS_PLAYING)
 	{
-		return; // €”õ’†‚Í‘Ò‚Â
+		return; // æº–å‚™ä¸­ã¯å¾…ã¤
 	}
 
 	CriSint64 Samples = 0;
@@ -170,23 +170,23 @@ void UConductorSubsystem::UpdatePlayback(float DeltaTime)
 		return;
 	}
 
-	const double Now = FPlatformTime::Seconds(); // ÀŠÔ(•b)
+	const double Now = FPlatformTime::Seconds(); // å®Ÿæ™‚é–“(ç§’)
 	AudioTime = static_cast<double>(Samples) / static_cast<double>(Rate);
 
 	const double PrevSmoothed = SmoothedTime;
 	if (State != EConductorState::Playing)
 	{
-		// Å‰‚Ì1‰ñ–Ú: ‚»‚Ì‚Ü‚ÜÌ—p‚·‚é
+		// æœ€åˆã®1å›ç›®: ãã®ã¾ã¾æ¡ç”¨ã™ã‚‹
 		SmoothedTime = AudioTime;
 	}
 	else
 	{
-		// ÀŠÔ‚ÌŒo‰ß‚Ô‚ñi‚ß‚½—\‘ª’l‚ÆA‰¹º‚Ì’l‚Æ‚Ì·‚ğ­‚µ‚¸‚Â–„‚ß‚é
+		// å®Ÿæ™‚é–“ã®çµŒéã¶ã‚“é€²ã‚ãŸäºˆæ¸¬å€¤ã¨ã€éŸ³å£°ã®å€¤ã¨ã®å·®ã‚’å°‘ã—ãšã¤åŸ‹ã‚ã‚‹
 		const double Estimated = SmoothedTime + (Now - LastRealTime);
 		const double Error = AudioTime - Estimated;
 		if (FMath::Abs(Error) > 0.05)
 		{
-			SmoothedTime = AudioTime; // ‘å‚«‚­‚¸‚ê‚½‚çˆê‹C‚É‡‚í‚¹‚é
+			SmoothedTime = AudioTime; // å¤§ãããšã‚ŒãŸã‚‰ä¸€æ°—ã«åˆã‚ã›ã‚‹
 		}
 		else
 		{
@@ -197,7 +197,7 @@ void UConductorSubsystem::UpdatePlayback(float DeltaTime)
 	State = EConductorState::Playing;
 	SongTime = SmoothedTime;
 
-	// Šm”F—pƒƒO: Å‰‚Ì60ƒtƒŒ[ƒ€‚Í–ˆƒtƒŒ[ƒ€A‚»‚ÌŒã‚Í60ƒtƒŒ[ƒ€‚É1‰ñ
+	// ç¢ºèªç”¨ãƒ­ã‚°: æœ€åˆã®60ãƒ•ãƒ¬ãƒ¼ãƒ ã¯æ¯ãƒ•ãƒ¬ãƒ¼ãƒ ã€ãã®å¾Œã¯60ãƒ•ãƒ¬ãƒ¼ãƒ ã«1å›
 	++LogFrameCounter;
 	if (LogFrameCounter <= 60 || LogFrameCounter % 60 == 0)
 	{
